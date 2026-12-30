@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Export &amp; Settings — AccessAtlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-shell"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_UI;
+      const store = window.ACCESSATLAS_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      function csvCell(val) {
+        const str = String(val == null ? '' : val);
+        return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+      }
+
+      function downloadJiraCsv(fixes, state) {
+        if (!fixes.length) {
+          ui.showToast({ message: 'No real findings to export yet. Run an audit first.', variant: 'warning' });
+          return;
+        }
+        const headers = ['Issue ID', 'Status', 'Severity', 'WCAG', 'Title', 'Affected Sources', 'Selector', 'Contrast Before', 'Contrast After'];
+        const rows = fixes.map(function (fix) {
+          const status = state.resolvedFixIds.indexOf(fix.id) !== -1
+            ? 'Resolved'
+            : state.falsePositiveFixIds.indexOf(fix.id) !== -1
+              ? 'False Positive'
+              : 'Open';
+          return [
+            fix.id,
+            status,
+            fix.severity,
+            fix.wcag,
+            fix.title,
+            (fix.affectedUrls || []).join(' | '),
+            fix.selector,
+            fix.currentRatio || '',
+            fix.fixedRatio || ''
+          ].map(csvCell).join(',');
+        });
+        const csvContent = [headers.map(csvCell).join(',')].concat(rows).join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'accessatlas-jira-export.csv';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        ui.showToast({ message: 'Downloaded accessatlas-jira-export.csv.', variant: 'success', duration: 3500 });
+      }
+
+      function render() {
+        const state = store.get();
+        const fixes = state.templateFixes || [];
+        const prefs = state.prefs;
+        const isDark = prefs.theme === 'dark';
+        const score = store.computeScore();
+
+        const noFindingsNote = !fixes.length
+          ? `<p class="text-xs text-muted">CSV export is disabled until at least one real finding is recorded. <a href="./workspace.html" class="font-semibold">Run a check in Quick Check</a>.</p>`
+          : `<p class="text-xs text-muted">Ready to export <strong>${fixes.length}</strong> real grouped fix card${fixes.length === 1 ? '' : 's'}.</p>`;
+
+        const printRows = fixes.map(function (fix) {
+          return `<tr>
+            <td class="mono">${ui.escapeHtml(fix.id)}</td>
+            <td>${ui.escapeHtml(fix.severity)}</td>
+            <td>${ui.escapeHtml(fix.wcag)}</td>
+            <td>${ui.escapeHtml(fix.title)}</td>
+            <td class="mono">${ui.escapeHtml(fix.selector)}</td>
+          </tr>`;
+        }).join('');
+
+        const bodyHtml = `
+          <div class="print-only" style="margin-bottom:16px;">
+            <h1 class="page-title">AccessAtlas — Executive Accessibility Report</h1>
+            <p class="text-sm text-muted">Account: ${ui.escapeHtml(state.auth.name)} (${ui.escapeHtml(state.auth.email)}) · Score: ${score !== null ? `${score}/100` : 'No audits yet'} · Target: WCAG 2.2 ${ui.escapeHtml(prefs.wcagTarget)}</p>
+          </div>
+
+          <section class="card stack" aria-labelledby="export-heading">
+            <div class="stack-sm" style="gap:4px;">
+              <h2 class="section-title" id="export-heading">Export Center</h2>
+              <p class="text-sm text-muted">Download real grouped findings as an RFC-4180 CSV for Jira/GitHub Issues, or print a clean Executive PDF.</p>
+            </div>
+            <div class="row-wrap no-print" style="gap:var(--sp-3);">
+              <button type="button" class="btn btn-primary" id="export-csv-btn"${fixes.length ? '' : ' disabled'}>${ui.icon('download', { size: 16 })}Download Jira/GitHub CSV</button>
+              <button type="button" class="btn" id="export-pdf-btn">${ui.icon('file-text', { size: 16 })}Print Executive PDF</button>
+            </div>
+            ${noFindingsNote}
+          </section>
+
+          <section class="card stack-sm" aria-labelledby="prefs-heading">
+            <h2 class="section-title" id="prefs-heading">Display &amp; Accessibility Preferences</h2>
+
+            <div class="switch-row">
+              <div class="stack-sm" style="gap:2px;">
+                <span class="font-semibold text-sm">Dark Mode</span>
+                <span class="text-xs text-muted">Velvet Midnight dark glass theme, synced with the sidebar toggle.</span>
+              </div>
+              <button type="button" class="pref-switch" id="pref-dark-switch" role="switch" aria-checked="${isDark}" aria-label="Dark Mode">
+                <span class="pref-switch-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="switch-row">
+              <div class="stack-sm" style="gap:2px;">
+                <span class="font-semibold text-sm">High-Contrast Mode</span>
+                <span class="text-xs text-muted">Solid high-contrast borders, opaque surfaces, and 3px keyboard focus outlines.</span>
+              </div>
+              <button type="button" class="pref-switch" id="pref-hc-switch" role="switch" aria-checked="${Boolean(prefs.highContrast)}" aria-label="High-Contrast Mode">
+                <span class="pref-switch-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="switch-row">
+              <div class="stack-sm" style="gap:2px;">
+                <span class="font-semibold text-sm">Large Text Mode (115%)</span>
+                <span class="text-xs text-muted">Scales root typography across all pages for comfortable reading.</span>
+              </div>
+              <button type="button" class="pref-switch" id="pref-lt-switch" role="switch" aria-checked="${Boolean(prefs.largeText)}" aria-label="Large Text Mode">
+                <span class="pref-switch-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="switch-row">
+              <div class="stack-sm" style="gap:2px;">
+                <label class="font-semibold text-sm" for="pref-wcag-select">Default WCAG Target</label>
+                <span class="text-xs text-muted">Default level used by the contrast calculator and suggested fixes.</span>
+              </div>
+              <select id="pref-wcag-select" class="select" style="width:160px;">
+                <option value="AA"${prefs.wcagTarget === 'AA' ? ' selected' : ''}>WCAG 2.2 AA</option>
+                <option value="AAA"${prefs.wcagTarget === 'AAA' ? ' selected' : ''}>WCAG 2.2 AAA</option>
+              </select>
+            </div>
+
+            <div class="switch-row">
+              <div class="stack-sm" style="gap:2px;">
+                <label class="font-semibold text-sm" for="role-select">Workspace Role</label>
+                <span class="text-xs text-muted">Client Read-Only disables resolve and false-positive toggles.</span>
+              </div>
+              <select id="role-select" class="select" style="width:210px;">
+                <option value="agency_dev"${state.auth.role === 'agency_dev' ? ' selected' : ''}>Agency Developer</option>
+                <option value="client_readonly"${state.auth.role === 'client_readonly' ? ' selected' : ''}>Client Read-Only</option>
+              </select>
+            </div>
+          </section>
+
+          <section class="card no-print">
+            <div class="row-between row-wrap" style="gap:var(--sp-3);">
+              <div class="stack-sm" style="gap:2px;">
+                <h2 class="card-title">Reset Workspace Data</h2>
+                <p class="text-xs text-muted">Clears your queued URLs, imported files history, audit results, and fix states. Keeps registered accounts and display preferences.</p>
+              </div>
+              <button type="button" class="btn btn-danger btn-sm" id="reset-btn">${ui.icon('trash', { size: 14 })}Reset Workspace Data</button>
+            </div>
+          </section>
+
+          <section class="print-only stack-sm" style="margin-top:20px;">
+            <h2 class="section-title">Grouped Findings (${fixes.length})</h2>
+            ${fixes.length
+              ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>ID</th><th>Severity</th><th>WCAG</th><th>Issue</th><th>Selector</th></tr></thead><tbody>${printRows}</tbody></table></div>`
+              : `<p class="text-sm text-muted">No accessibility findings have been recorded yet.</p>`}
+          </section>
+        `;
+
+        ui.mountShell({
+          activeNav: 'export-settings',
+          title: 'Export & Settings',
+          subtitle: 'Signed in as ' + (state.auth.email || state.auth.name || 'Account'),
+          bodyHtml,
+          onPrefChange: render
+        });
+
+        document.getElementById('export-csv-btn').addEventListener('click', function () {
+          downloadJiraCsv(fixes, state);
+        });
+        document.getElementById('export-pdf-btn').addEventListener('click', function () {
+          window.print();
+        });
+        document.getElementById('pref-dark-switch').addEventListener('click', function () {
+          store.toggleTheme(); render();
+        });
+        document.getElementById('pref-hc-switch').addEventListener('click', function () {
+          const next = store.toggleHighContrast(); render();
+          ui.showToast({ message: next.prefs.highContrast ? 'High-Contrast Mode enabled.' : 'High-Contrast Mode disabled.', duration: 2400 });
+        });
+        document.getElementById('pref-lt-switch').addEventListener('click', function () {
+          const next = store.toggleLargeText(); render();
+          ui.showToast({ message: next.prefs.largeText ? 'Large Text Mode (115%) enabled.' : 'Large Text Mode disabled.', duration: 2400 });
+        });
+        document.getElementById('pref-wcag-select').addEventListener('change', function (e) {
+          store.setWcagTarget(e.target.value); render();
+          ui.showToast({ message: `Default WCAG target set to ${e.target.value}.`, duration: 2600 });
+        });
+        document.getElementById('role-select').addEventListener('change', function (e) {
+          store.setRole(e.target.value); render();
+          ui.showToast({ message: `Role updated to ${e.target.value === 'client_readonly' ? 'Client Read-Only' : 'Agency Developer'}.`, duration: 2600 });
+        });
+        document.getElementById('reset-btn').addEventListener('click', function () {
+          ui.openConfirmModal({
+            eyebrow: 'Reset Workspace',
+            title: 'Reset all workspace audit data?',
+            body: 'This clears queued URLs, imported files, real audit results, and fix states. Registered accounts and display preferences remain intact.',
+            confirmLabel: 'Reset Workspace Data',
+            onConfirm() {
+              const savedAuth = store.get().auth;
+              store.reset({ keepPrefs: true });
+              store.update(function (draft) { draft.auth = savedAuth; });
+              render();
+              ui.showToast({ message: 'Workspace data cleared.', variant: 'success', duration: 3500 });
+            }
+          });
+        });
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

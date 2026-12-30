@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Imported Files — AccessAtlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-shell"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_UI;
+      const store = window.ACCESSATLAS_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      function handleImportFile(file) {
+        if (!file) return;
+        const quota = store.getQuotaStatus();
+        store.parseUploadedFile(file).then(function (result) {
+          if (result.isHtmlFile) {
+            const state = store.get();
+            const audit = window.ACCESSATLAS_AUDITOR.auditHtmlString(result.htmlContent, result.fileName, state.selectedCategories);
+            store.saveAuditResult(audit);
+            store.recordImport({
+              fileName: result.fileName,
+              fileType: result.fileType,
+              urlCount: 1,
+              totalFound: 1,
+              duplicateCount: 0,
+              capped: false,
+              urls: []
+            });
+            store.addCrawlRun({
+              site: result.fileName,
+              pagesScanned: 1,
+              rawViolations: audit.totalViolations,
+              criticalCount: audit.criticalCount,
+              score: audit.score,
+              trigger: 'Uploaded HTML audit'
+            });
+            render();
+            ui.showToast({
+              message: `Audited ${result.fileName}: ${audit.totalViolations} real finding${audit.totalViolations === 1 ? '' : 's'} (Score ${audit.score}/100).`,
+              variant: 'success',
+              duration: 5000
+            });
+            return;
+          }
+
+          if (!result.totalFound) {
+            ui.showToast({ message: `No valid URLs found in ${result.fileName}.`, variant: 'warning', duration: 4500 });
+            return;
+          }
+
+          const dupTotal = result.duplicateInFileCount + result.duplicateInQueueCount;
+          if (!result.newUrls.length) {
+            ui.showToast({ message: `All ${result.totalFound} URLs in ${result.fileName} are already queued.`, variant: 'warning', duration: 4500 });
+            return;
+          }
+
+          const commitImport = function (urlsToAdd, wasCapped) {
+            const addedRes = store.addReadyUrls(urlsToAdd);
+            store.recordImport({
+              fileName: result.fileName,
+              fileType: result.fileType,
+              urlCount: addedRes.added,
+              totalFound: result.totalFound,
+              duplicateCount: dupTotal,
+              capped: Boolean(wasCapped),
+              urls: urlsToAdd
+            });
+            render();
+            ui.showToast({
+              message: `Imported ${addedRes.added} URL${addedRes.added === 1 ? '' : 's'} from ${result.fileName}${dupTotal ? ` (${dupTotal} duplicate${dupTotal === 1 ? '' : 's'} skipped)` : ''}.`,
+              variant: 'success',
+              duration: 5000
+            });
+          };
+
+          if (result.totalFound > quota.maxUrlsPerFile) {
+            ui.openOverLimitFileModal({
+              fileName: result.fileName,
+              totalFound: result.totalFound,
+              cap: quota.maxUrlsPerFile,
+              onImportCapped(cap) { commitImport(result.newUrls.slice(0, cap), true); }
+            });
+            return;
+          }
+
+          commitImport(result.newUrls, false);
+        }).catch(function (err) {
+          ui.showToast({ message: err && err.message ? err.message : 'Unable to parse file.', variant: 'critical', duration: 5000 });
+        });
+      }
+
+      function render() {
+        const state = store.get();
+        const quota = store.getQuotaStatus();
+        const history = state.importedFilesHistory || [];
+
+        const tableHtml = history.length
+          ? `<div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Filename</th>
+                    <th>Type</th>
+                    <th>Imported</th>
+                    <th class="num">Total Found</th>
+                    <th>Status</th>
+                    <th class="num">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${history.map(function (item) {
+                    const accepted = Number(item.urlCount) || 0;
+                    const total = Number(item.totalFound) || accepted;
+                    const cappedCount = Math.max(0, total - accepted);
+                    const isHtml = item.fileType === 'html' || item.fileType === 'htm';
+                    const statusBadge = isHtml
+                      ? `<span class="badge badge-primary">${ui.icon('shield-check', { size: 12 })}Audited directly</span>`
+                      : item.capped
+                        ? `<span class="badge badge-warning tabular">${ui.icon('alert-triangle', { size: 12 })}${accepted} accepted / ${cappedCount} capped</span>`
+                        : `<span class="badge badge-success tabular">${ui.icon('check-circle', { size: 12 })}${accepted} accepted</span>`;
+                    const dupMeta = item.duplicateCount > 0
+                      ? `<div class="text-xs text-muted">${item.duplicateCount} duplicate${item.duplicateCount === 1 ? '' : 's'} skipped</div>`
+                      : '';
+                    return `<tr>
+                      <td><span class="font-semibold">${ui.escapeHtml(item.fileName)}</span>${dupMeta}</td>
+                      <td><span class="badge badge-neutral mono">${ui.icon('file-text', { size: 11 })}.${ui.escapeHtml(String(item.fileType || 'txt').toLowerCase())}</span></td>
+                      <td class="text-xs text-muted tabular">${ui.escapeHtml(ui.formatShortDate(item.importedAt))}</td>
+                      <td class="num">${ui.formatNumber(total)}</td>
+                      <td>${statusBadge}</td>
+                      <td class="num"><a class="btn btn-sm" href="${isHtml ? './dedup-hub.html' : './workspace.html'}">${isHtml ? 'View Findings' : 'View Queue'}</a></td>
+                    </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>`
+          : `<div class="empty-state">
+              <span class="brand-mark" style="background:var(--primary-container);color:var(--on-primary-container);width:42px;height:42px;">${ui.icon('file-text', { size: 20 })}</span>
+              <div class="stack-sm" style="gap:var(--sp-1);">
+                <h2 class="section-title">No imported files yet</h2>
+                <p class="text-sm text-muted">Import a real .xml, .csv, .txt, .json URL list (up to ${quota.maxUrlsPerFile} URLs/file), or upload an .html/.htm document to audit it directly.</p>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="imp-empty-btn">${ui.icon('upload', { size: 14 })}Import File</button>
+            </div>`;
+
+        const bodyHtml = `
+          <section class="card">
+            <div class="row-between row-wrap" style="gap:var(--sp-4);">
+              <div class="stack-sm" style="gap:var(--sp-1);">
+                <div class="row-wrap" style="gap:var(--sp-2);">
+                  <span class="badge badge-success">${ui.icon('check-circle', { size: 12 })}Up to ${quota.maxUrlsPerFile} URLs/file</span>
+                  <span class="badge badge-neutral">${ui.icon('file-text', { size: 12 })}.xml, .csv, .txt, .json, .html</span>
+                </div>
+                <p class="text-sm text-muted">Parsed locally via <span class="selector-tag">FileReader</span>. Clearing your Quick Check queue never erases this history.</p>
+              </div>
+              <div class="no-print">
+                <input type="file" id="imp-file-input" accept=".xml,.csv,.txt,.json,.html,.htm" class="sr-only" />
+                <button type="button" class="btn btn-primary" id="imp-trigger-btn">${ui.icon('upload', { size: 16 })}Import File</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="stack" aria-label="Import history">
+            <div class="row-between">
+              <h2 class="section-title">Import History (${history.length})</h2>
+              <a class="btn btn-ghost btn-sm no-print" href="./workspace.html">Queue (${state.readyToCheckUrls.length}) ${ui.icon('arrow-right', { size: 14 })}</a>
+            </div>
+            ${tableHtml}
+          </section>
+        `;
+
+        ui.mountShell({
+          activeNav: 'imported-files',
+          title: 'Imported Files',
+          subtitle: 'Real sitemap lists and HTML files imported in this workspace',
+          bodyHtml
+        });
+
+        const fileInput = document.getElementById('imp-file-input');
+        const openPicker = function () {
+          fileInput.value = '';
+          fileInput.click();
+        };
+        document.getElementById('imp-trigger-btn').addEventListener('click', openPicker);
+        const emptyBtn = document.getElementById('imp-empty-btn');
+        if (emptyBtn) emptyBtn.addEventListener('click', openPicker);
+
+        fileInput.addEventListener('change', function () {
+          if (fileInput.files && fileInput.files[0]) handleImportFile(fileInput.files[0]);
+        });
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deduplication Hub — AccessAtlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-shell"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_UI;
+      const store = window.ACCESSATLAS_STATE;
+      const data = window.ACCESSATLAS_DATA;
+      if (!ui.guardSignedInPage()) return;
+
+      const params = new URLSearchParams(window.location.search);
+      let searchQuery = '';
+      let severityFilter = 'all';
+      let activeCat = params.get('cat') || 'all';
+      const paramUrl = params.get('url');
+
+      function getStatus(state, id) {
+        if (state.resolvedFixIds.indexOf(id) !== -1) return 'Resolved';
+        if (state.falsePositiveFixIds.indexOf(id) !== -1) return 'False Positive';
+        return 'Open';
+      }
+
+      function render() {
+        const state = store.get();
+        const fixes = state.templateFixes || [];
+        const results = state.auditResults || [];
+        const isReadOnly = state.auth.role === 'client_readonly';
+
+        if (!fixes.length) {
+          const emptyHtml = `
+            <section class="empty-state" style="margin-top:var(--sp-4);">
+              <span class="brand-mark" style="width:44px;height:44px;">${ui.icon('layers', { size: 20 })}</span>
+              <div class="stack-sm" style="gap:var(--sp-1);max-width:440px;">
+                <h2 class="section-title">No deduplicated fix cards yet</h2>
+                <p class="text-sm text-muted">Audit a URL or upload/paste HTML in Quick Check to automatically group repeated WCAG 2.2 findings into fix cards.</p>
+              </div>
+              <a class="btn btn-primary" href="./workspace.html">${ui.icon('zap', { size: 16 })}Run Quick Check</a>
+            </section>
+          `;
+          ui.mountShell({
+            activeNav: 'dedup-hub',
+            title: 'Deduplication Hub',
+            subtitle: 'Grouped template fixes derived from your real audits',
+            bodyHtml: emptyHtml
+          });
+          return;
+        }
+
+        const rawTotal = results.reduce(function (sum, r) { return sum + (Number(r.totalViolations) || 0); }, 0) || fixes.length;
+        const resolvedCount = fixes.filter(function (f) { return state.resolvedFixIds.indexOf(f.id) !== -1; }).length;
+        const fpCount = fixes.filter(function (f) { return state.falsePositiveFixIds.indexOf(f.id) !== -1; }).length;
+        const openCount = fixes.filter(function (f) { return getStatus(state, f.id) === 'Open'; }).length;
+        const reductionPct = rawTotal > fixes.length ? (((rawTotal - fixes.length) / rawTotal) * 100).toFixed(1) : '0.0';
+
+        const filtered = fixes.filter(function (fix) {
+          if (severityFilter !== 'all' && fix.severity !== severityFilter) return false;
+          if (activeCat !== 'all' && (fix.categories || []).indexOf(activeCat) === -1) return false;
+          if (paramUrl && (fix.affectedUrls || []).indexOf(paramUrl) === -1) return false;
+          if (searchQuery.trim()) {
+            const q = searchQuery.toLowerCase();
+            const hay = `${fix.id} ${fix.title} ${fix.selector} ${fix.template} ${fix.wcag}`.toLowerCase();
+            if (hay.indexOf(q) === -1) return false;
+          }
+          return true;
+        });
+
+        const readOnlyBanner = isReadOnly
+          ? `<div class="banner banner-warning">${ui.icon('eye', { size: 16 })}<span><strong>Client Read-Only mode.</strong> Status changes are disabled. Switch roles in <a href="./export-settings.html" class="font-semibold">Export &amp; Settings</a>.</span></div>`
+          : '';
+
+        const paramBanner = paramUrl
+          ? `<div class="banner banner-primary row-between row-wrap"><span>${ui.icon('filter', { size: 14 })} Showing fixes affecting <span class="selector-tag">${ui.escapeHtml(paramUrl)}</span></span><a class="btn btn-sm" href="./dedup-hub.html">Reset</a></div>`
+          : '';
+
+        const chipsHtml = data.CATEGORIES.map(function (cat) {
+          const active = cat.id === activeCat;
+          return `<button type="button" class="chip${active ? ' is-active' : ''}" data-filter-cat="${ui.escapeHtml(cat.id)}" aria-pressed="${active}">${ui.escapeHtml(cat.label)}</button>`;
+        }).join('');
+
+        const cardsHtml = filtered.length
+          ? filtered.map(function (fix) {
+              const status = getStatus(state, fix.id);
+              const isResolved = status === 'Resolved';
+              const isFp = status === 'False Positive';
+              const statusBadge = isResolved
+                ? `<span class="badge badge-success">${ui.icon('check-circle', { size: 12 })}Resolved</span>`
+                : isFp
+                  ? `<span class="badge badge-neutral">${ui.icon('info', { size: 12 })}False Positive</span>`
+                  : `<span class="badge badge-neutral">${ui.icon('clock', { size: 12 })}Open</span>`;
+
+              const contrastHtml = fix.fg && fix.bg && fix.fixedFg
+                ? `<div class="row-wrap" style="gap:var(--sp-2);">
+                    <span class="contrast-pair"><span class="contrast-swatch" style="color:${ui.escapeHtml(fix.fg)};background:${ui.escapeHtml(fix.bg)};">Aa</span><span class="contrast-ratio">${ui.escapeHtml(fix.currentRatio)}</span></span>
+                    <span aria-hidden="true">→</span>
+                    <span class="contrast-pair"><span class="contrast-swatch" style="color:${ui.escapeHtml(fix.fixedFg)};background:${ui.escapeHtml(fix.bg)};">Aa</span><span class="contrast-ratio">${ui.escapeHtml(fix.fixedRatio)}</span></span>
+                  </div>`
+                : `<span class="text-xs mono text-muted">${ui.escapeHtml(fix.template)}</span>`;
+
+              const toggleBtn = isReadOnly
+                ? `<button type="button" class="btn btn-sm" disabled>${isResolved ? 'Resolved' : 'Mark Resolved'}</button>`
+                : isResolved
+                  ? `<button type="button" class="btn btn-sm" data-reopen-id="${ui.escapeHtml(fix.id)}">${ui.icon('undo', { size: 14 })}Reopen</button>`
+                  : `<button type="button" class="btn btn-sm" data-resolve-id="${ui.escapeHtml(fix.id)}">${ui.icon('check', { size: 14 })}Mark Resolved</button>`;
+
+              return `<article class="fix-card${isResolved ? ' is-resolved' : isFp ? ' is-false-positive' : ''}">
+                <div class="row-between row-wrap" style="gap:var(--sp-2);">
+                  <div class="row-wrap" style="gap:var(--sp-2);">
+                    <span class="mono font-bold text-xs">${ui.escapeHtml(fix.id)}</span>
+                    ${ui.renderSeverityBadge(fix.severity)}
+                    ${ui.renderWcagBadge(fix.wcag)}
+                    ${statusBadge}
+                  </div>
+                  <span class="badge badge-primary tabular">${ui.icon('file-text', { size: 11 })}${fix.pages} source${fix.pages === 1 ? '' : 's'}</span>
+                </div>
+                <div class="stack-sm" style="gap:4px;">
+                  <h3 class="card-title"><a href="./issue-detail.html?id=${encodeURIComponent(fix.id)}" style="color:var(--text);">${ui.escapeHtml(fix.title)}</a></h3>
+                  <p class="text-sm text-muted">${ui.escapeHtml(fix.summary)}</p>
+                </div>
+                <div class="row-wrap" style="gap:var(--sp-2);"><code class="selector-tag">${ui.escapeHtml(fix.selector)}</code></div>
+                <div class="row-between row-wrap" style="gap:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--border);">
+                  ${contrastHtml}
+                  <div class="row-wrap no-print" style="gap:var(--sp-2);">
+                    ${toggleBtn}
+                    <a class="btn btn-primary btn-sm" href="./issue-detail.html?id=${encodeURIComponent(fix.id)}">Inspect Fix ${ui.icon('arrow-right', { size: 14 })}</a>
+                  </div>
+                </div>
+              </article>`;
+            }).join('')
+          : `<div class="empty-state"><p class="font-semibold">No fix cards match your filters.</p><button type="button" class="btn btn-sm" id="reset-filters-btn">Clear Filters</button></div>`;
+
+        const bodyHtml = `
+          <section class="grid grid-4" aria-label="Deduplication metrics">
+            <article class="stat-card"><span class="stat-label">Raw Findings</span><span class="stat-value is-critical">${ui.formatNumber(rawTotal)}</span></article>
+            <article class="stat-card"><span class="stat-label">Grouped Cards</span><span class="stat-value is-primary">${fixes.length}</span></article>
+            <article class="stat-card"><span class="stat-label">Open Cards</span><span class="stat-value">${openCount}</span></article>
+            <article class="stat-card"><span class="stat-label">Resolved</span><span class="stat-value is-success">${resolvedCount}</span><span class="stat-meta">${fpCount} false positive</span></article>
+          </section>
+
+          ${paramBanner}
+          ${readOnlyBanner}
+
+          <section class="card stack-sm no-print">
+            <div class="dedup-filter-bar">
+              <input id="dedup-search" class="input" type="search" placeholder="Search ID, selector, source, or WCAG..." value="${ui.escapeHtml(searchQuery)}" aria-label="Search fix cards" />
+              <select id="dedup-severity" class="select" aria-label="Filter by severity">
+                <option value="all"${severityFilter === 'all' ? ' selected' : ''}>All Severities</option>
+                <option value="Critical"${severityFilter === 'Critical' ? ' selected' : ''}>Critical</option>
+                <option value="Serious"${severityFilter === 'Serious' ? ' selected' : ''}>Serious</option>
+              </select>
+              <div class="row"><span class="badge badge-success tabular">${ui.icon('sparkles', { size: 12 })}${reductionPct}% deduped</span></div>
+            </div>
+            <div class="row-wrap" role="group" aria-label="WCAG categories">${chipsHtml}</div>
+          </section>
+
+          <section class="stack">${cardsHtml}</section>
+        `;
+
+        ui.mountShell({
+          activeNav: 'dedup-hub',
+          title: 'Deduplication Hub',
+          subtitle: `${rawTotal} real finding${rawTotal === 1 ? '' : 's'} grouped into ${fixes.length} fix card${fixes.length === 1 ? '' : 's'}`,
+          headerActionsHtml: `<a class="btn btn-sm" href="./export-settings.html">${ui.icon('download', { size: 14 })}Export CSV</a>`,
+          bodyHtml
+        });
+
+        const searchEl = document.getElementById('dedup-search');
+        if (searchEl) {
+          searchEl.addEventListener('input', function () {
+            const pos = searchEl.selectionStart;
+            searchQuery = searchEl.value;
+            render();
+            const next = document.getElementById('dedup-search');
+            if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (_e) {} }
+          });
+        }
+        document.getElementById('dedup-severity').addEventListener('change', function (e) { severityFilter = e.target.value; render(); });
+        document.querySelectorAll('[data-filter-cat]').forEach(function (btn) {
+          btn.addEventListener('click', function () { activeCat = btn.getAttribute('data-filter-cat'); render(); });
+        });
+        document.querySelectorAll('[data-resolve-id]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const id = btn.getAttribute('data-resolve-id');
+            store.resolveFix(id);
+            render();
+            ui.showToast({ message: `${id} marked Resolved.`, variant: 'success', duration: 5000, undoLabel: 'Undo', onUndo() { store.undoLastAction(); render(); } });
+          });
+        });
+        document.querySelectorAll('[data-reopen-id]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const id = btn.getAttribute('data-reopen-id');
+            store.reopenFix(id);
+            render();
+            ui.showToast({ message: `${id} reopened.`, duration: 3000 });
+          });
+        });
+        const resetBtn = document.getElementById('reset-filters-btn');
+        if (resetBtn) {
+          resetBtn.addEventListener('click', function () { searchQuery = ''; severityFilter = 'all'; activeCat = 'all'; render(); });
+        }
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

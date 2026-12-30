@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard — AccessAtlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-shell"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_UI;
+      const store = window.ACCESSATLAS_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      function render() {
+        const state = store.get();
+        const results = state.auditResults || [];
+        const fixes = state.templateFixes || [];
+
+        if (!results.length) {
+          const emptyHtml = `
+            <section class="empty-state" style="margin-top:var(--sp-4);">
+              <span class="brand-mark" style="width:44px;height:44px;">${ui.icon('zap', { size: 20 })}</span>
+              <div class="stack-sm" style="gap:var(--sp-1);max-width:440px;">
+                <h2 class="section-title">No audits run yet</h2>
+                <p class="text-sm text-muted">Run your first real URL fetch, paste HTML, or upload an .html file to see live WCAG 2.2 KPIs and audited pages here.</p>
+              </div>
+              <a class="btn btn-primary" href="./workspace.html">${ui.icon('zap', { size: 16 })}Run Your First Check</a>
+            </section>
+          `;
+          ui.mountShell({
+            activeNav: 'dashboard',
+            title: 'Dashboard',
+            subtitle: 'Live overview of your real accessibility audits',
+            bodyHtml: emptyHtml
+          });
+          return;
+        }
+
+        const score = store.computeScore();
+        const totalViolations = results.reduce(function (sum, r) { return sum + (Number(r.totalViolations) || 0); }, 0);
+        const openFixes = fixes.filter(function (f) {
+          return state.resolvedFixIds.indexOf(f.id) === -1 && state.falsePositiveFixIds.indexOf(f.id) === -1;
+        });
+
+        const rowsHtml = results.map(function (r) {
+          const sCls = r.score >= 85 ? 'badge-success' : r.score >= 70 ? 'badge-warning' : 'badge-critical';
+          const sIcon = r.score >= 85 ? 'check-circle' : r.score >= 70 ? 'alert-triangle' : 'alert-circle';
+          return `<tr>
+            <td class="font-semibold" style="word-break:break-word;">${ui.escapeHtml(r.sourceLabel)}</td>
+            <td class="num">${ui.formatNumber(r.totalViolations)}</td>
+            <td class="num">${ui.formatNumber(r.criticalCount || 0)}</td>
+            <td><span class="badge ${sCls} tabular">${ui.icon(sIcon, { size: 12 })}${r.score}/100</span></td>
+            <td class="text-xs text-muted tabular">${ui.escapeHtml(ui.formatShortDate(r.auditedAt))}</td>
+            <td class="num"><a class="btn btn-tonal btn-sm" href="./dedup-hub.html">View Fixes</a></td>
+          </tr>`;
+        }).join('');
+
+        const bodyHtml = `
+          <section class="grid grid-4" aria-label="Live audit metrics">
+            <article class="stat-card">
+              <span class="stat-label">Compliance Score</span>
+              <span class="stat-value ${score >= 85 ? 'is-success' : score >= 70 ? 'is-primary' : 'is-critical'}">${score !== null ? `${score}%` : '—'}</span>
+              <span class="stat-meta">${ui.icon('shield-check', { size: 14 })}<span>Target WCAG 2.2 ${ui.escapeHtml(state.prefs.wcagTarget)}</span></span>
+            </article>
+            <article class="stat-card">
+              <span class="stat-label">Total Findings</span>
+              <span class="stat-value is-critical">${ui.formatNumber(totalViolations)}</span>
+              <span class="stat-meta">${ui.icon('alert-circle', { size: 14 })}<span>Across audited sources</span></span>
+            </article>
+            <article class="stat-card">
+              <span class="stat-label">Open Fix Cards</span>
+              <span class="stat-value">${openFixes.length}<span class="text-sm text-muted" style="font-weight:500;"> / ${fixes.length}</span></span>
+              <span class="stat-meta">${ui.icon('layers', { size: 14 })}<span>${state.resolvedFixIds.length} resolved</span></span>
+            </article>
+            <article class="stat-card">
+              <span class="stat-label">Pages Audited</span>
+              <span class="stat-value">${results.length}</span>
+              <span class="stat-meta">${ui.icon('file-text', { size: 14 })}<span>${state.readyToCheckUrls.length} queued</span></span>
+            </article>
+          </section>
+
+          <section class="stack" aria-labelledby="audited-heading">
+            <div class="row-between row-wrap">
+              <h2 class="section-title" id="audited-heading">Audited Pages &amp; Files</h2>
+              <div class="row-wrap no-print" style="gap:var(--sp-2);">
+                <a class="btn btn-sm" href="./audit-overview.html">POUR Breakdown</a>
+                <a class="btn btn-sm" href="./crawl-status.html">Run History</a>
+                <a class="btn btn-primary btn-sm" href="./workspace.html">${ui.icon('zap', { size: 14 })}New Quick Check</a>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Source</th>
+                    <th class="num">Findings</th>
+                    <th class="num">Critical</th>
+                    <th>Score</th>
+                    <th>Audited</th>
+                    <th class="num">Action</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </section>
+        `;
+
+        ui.mountShell({
+          activeNav: 'dashboard',
+          title: 'Dashboard',
+          subtitle: `WCAG 2.2 ${state.prefs.wcagTarget} · ${results.length} audited source${results.length === 1 ? '' : 's'}`,
+          headerActionsHtml: `<a class="btn btn-primary btn-sm" href="./workspace.html">${ui.icon('zap', { size: 14 })}Quick Check</a>`,
+          bodyHtml,
+          onPrefChange: render
+        });
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

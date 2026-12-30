@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audit Run History — AccessAtlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-shell"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_UI;
+      const store = window.ACCESSATLAS_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      const state = store.get();
+      const runs = state.crawlRuns || [];
+
+      if (!runs.length) {
+        ui.mountShell({
+          activeNav: 'dashboard',
+          title: 'Audit Run History',
+          subtitle: 'Chronological log of your real DOMParser audit runs',
+          bodyHtml: `
+            <section class="empty-state" style="margin-top:var(--sp-4);">
+              <span class="brand-mark" style="width:44px;height:44px;">${ui.icon('activity', { size: 20 })}</span>
+              <div class="stack-sm" style="gap:4px;">
+                <h2 class="section-title">No audit runs recorded yet</h2>
+                <p class="text-sm text-muted">Each URL check, pasted HTML audit, or uploaded .html file is logged here automatically.</p>
+              </div>
+              <a class="btn btn-primary" href="./workspace.html">${ui.icon('zap', { size: 16 })}Run Quick Check</a>
+            </section>
+          `
+        });
+        return;
+      }
+
+      const rowsHtml = runs.map(function (run) {
+        const sCls = run.score >= 85 ? 'badge-success' : run.score >= 70 ? 'badge-warning' : 'badge-critical';
+        const sIcon = run.score >= 85 ? 'check-circle' : run.score >= 70 ? 'alert-triangle' : 'alert-circle';
+        return `<tr>
+          <td class="mono font-semibold">#${ui.escapeHtml(run.crawlNumber)}</td>
+          <td>
+            <div class="stack-sm" style="gap:2px;">
+              <span class="font-semibold" style="word-break:break-word;">${ui.escapeHtml(run.site)}</span>
+              <span class="text-xs text-muted">${ui.escapeHtml(run.trigger || 'DOMParser audit')}</span>
+            </div>
+          </td>
+          <td>${ui.renderSeverityBadge(run.status || 'Completed')}</td>
+          <td class="num">${ui.formatNumber(run.rawViolations || 0)}</td>
+          <td><span class="badge ${sCls} tabular">${ui.icon(sIcon, { size: 12 })}${run.score}/100</span></td>
+          <td class="text-xs text-muted tabular">${ui.escapeHtml(ui.formatShortDate(run.startedAt))}</td>
+          <td class="num"><a class="btn btn-sm" href="./dedup-hub.html">View Fixes</a></td>
+        </tr>`;
+      }).join('');
+
+      ui.mountShell({
+        activeNav: 'dashboard',
+        title: 'Audit Run History',
+        subtitle: `${runs.length} recorded run${runs.length === 1 ? '' : 's'}`,
+        headerActionsHtml: `<a class="btn btn-primary btn-sm" href="./workspace.html">${ui.icon('zap', { size: 14 })}New Quick Check</a>`,
+        bodyHtml: `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Run</th>
+                  <th>Source</th>
+                  <th>Status</th>
+                  <th class="num">Findings</th>
+                  <th>Score</th>
+                  <th>Timestamp</th>
+                  <th class="num">Action</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        `
+      });
+    })();
+  </script>
+</body>
+</html>

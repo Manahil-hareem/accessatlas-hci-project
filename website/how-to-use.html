@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How to Use — AccessAtlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-shell"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_UI;
+      if (!ui.guardSignedInPage()) return;
+
+      const guides = [
+        {
+          iconName: 'zap',
+          title: 'Real URL & HTML Auditing',
+          body: 'Use Quick Check to fetch a URL or upload a local .html/.htm document. If a website blocks direct browser fetching via CORS, AccessAtlas never fabricates fake findings—use the built-in Paste HTML modal or upload its saved HTML file for a real DOMParser audit.',
+          href: './workspace.html',
+          cta: 'Open Quick Check'
+        },
+        {
+          iconName: 'file-text',
+          title: '15-URL Batch Imports',
+          body: 'Import .xml sitemaps, .csv spreadsheets, .txt URL lists, or .json arrays up to 15 URLs per file. Duplicate entries inside the file or already in your queue are detected automatically. Clearing your queue never erases your Imported Files history.',
+          href: './imported-files.html',
+          cta: 'Go to Imported Files'
+        },
+        {
+          iconName: 'layers',
+          title: 'Template Deduplication Cards',
+          body: 'When the same accessibility rule triggers on identical selectors across multiple audited pages, AccessAtlas groups them into a single Fix Card so you can fix the shared component once, track progress, or mark intentional false positives.',
+          href: './dedup-hub.html',
+          cta: 'Open Deduplication Hub'
+        },
+        {
+          iconName: 'code',
+          title: 'DOM Search & Live Contrast Checker',
+          body: 'Search every real selector and HTML snippet captured from your audits, and verify foreground/background pairs using the built-in W3C relative luminance calculator (2-decimal AA/AAA precision with one-click accessible color suggestions).',
+          href: './dom-search.html',
+          cta: 'Open DOM Search & Contrast'
+        },
+        {
+          iconName: 'download',
+          title: 'Jira CSV & Executive PDF Exports',
+          body: 'Export your real grouped findings as an RFC-4180 CSV formatted for Jira or GitHub Issues, or print a clean Executive PDF summary with sidebar controls and ambient visuals automatically removed.',
+          href: './export-settings.html',
+          cta: 'Open Export & Settings'
+        },
+        {
+          iconName: 'contrast',
+          title: 'Accessibility & Role Settings',
+          body: 'Switch between Opal Pearl Light Mode and Velvet Midnight Dark Mode, enable High-Contrast Mode (thicker 3px focus rings and solid borders), turn on Large Text Mode (115%), choose AA or AAA defaults, or preview Client Read-Only mode.',
+          href: './export-settings.html',
+          cta: 'Adjust Settings'
+        }
+      ];
+
+      const bodyHtml = `
+        <section class="card card-surface stack-sm">
+          <div class="row-wrap" style="gap:var(--sp-2);">
+            <span class="badge badge-primary">${ui.icon('book-open', { size: 12 })}Workspace Guide</span>
+            <span class="badge badge-neutral">${ui.icon('shield-check', { size: 12 })}100% Client-Side</span>
+          </div>
+          <h2 class="section-title">Everything runs locally inside your browser</h2>
+          <p class="text-sm text-muted">
+            Accounts, SHA-256 password hashes, real DOMParser audit results, and preferences are stored only in this browser. Explore each capability below.
+          </p>
+        </section>
+
+        <section class="grid grid-2" aria-label="Feature guides">
+          ${guides.map(function (g) {
+            return `<article class="card is-shimmer stack">
+              <div class="row" style="gap:var(--sp-3);">
+                <span class="brand-mark" style="background:var(--primary-container);color:var(--on-primary-container);width:36px;height:36px;">${ui.icon(g.iconName, { size: 18 })}</span>
+                <h3 class="card-title">${ui.escapeHtml(g.title)}</h3>
+              </div>
+              <p class="text-sm text-muted grow">${ui.escapeHtml(g.body)}</p>
+              <div>
+                <a class="btn btn-sm" href="${g.href}">${ui.escapeHtml(g.cta)} ${ui.icon('arrow-right', { size: 14 })}</a>
+              </div>
+            </article>`;
+          }).join('')}
+        </section>
+      `;
+
+      ui.mountShell({
+        activeNav: 'how-to-use',
+        title: 'How to Use AccessAtlas',
+        subtitle: 'Feature-by-feature guide to your signed-in workspace',
+        bodyHtml
+      });
+    })();
+  </script>
+</body>
+</html>

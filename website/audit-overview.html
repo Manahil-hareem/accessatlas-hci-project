@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audit Overview — AccessAtlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-shell"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_UI;
+      const store = window.ACCESSATLAS_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      function render() {
+        const state = store.get();
+        const results = state.auditResults || [];
+
+        if (!results.length) {
+          ui.mountShell({
+            activeNav: 'dashboard',
+            title: 'Audit Overview',
+            subtitle: 'POUR breakdown from your real DOMParser audits',
+            bodyHtml: `
+              <section class="empty-state" style="margin-top:var(--sp-4);">
+                <span class="brand-mark" style="width:44px;height:44px;">${ui.icon('eye', { size: 20 })}</span>
+                <div class="stack-sm" style="gap:4px;">
+                  <h2 class="section-title">No overview scores yet</h2>
+                  <p class="text-sm text-muted">Complete your first audit in Quick Check to generate live Perceivable, Operable, Understandable, and Robust scores.</p>
+                </div>
+                <a class="btn btn-primary" href="./workspace.html">${ui.icon('zap', { size: 16 })}Run Quick Check</a>
+              </section>
+            `
+          });
+          return;
+        }
+
+        const score = store.computeScore();
+        const r = 62;
+        const c = 2 * Math.PI * r;
+        const offset = c * (1 - score / 100);
+        const ringColor = score >= 85 ? 'var(--success)' : score >= 70 ? 'var(--primary)' : 'var(--critical-solid)';
+
+        const avgPour = function (key) {
+          return Math.round(results.reduce(function (sum, item) {
+            return sum + (item.pourScores && Number.isFinite(Number(item.pourScores[key])) ? Number(item.pourScores[key]) : 100);
+          }, 0) / results.length);
+        };
+
+        const pour = [
+          { name: 'Perceivable', iconName: 'eye', pct: avgPour('Perceivable'), desc: 'Contrast, alt text, and readable typography.' },
+          { name: 'Operable', iconName: 'keyboard', pct: avgPour('Operable'), desc: 'Keyboard access, focus order, and link destinations.' },
+          { name: 'Understandable', iconName: 'info', pct: avgPour('Understandable'), desc: 'Form labels and logical heading structure.' },
+          { name: 'Robust', iconName: 'shield-check', pct: avgPour('Robust'), desc: 'Language attributes, titles, landmarks, and ARIA names.' }
+        ];
+
+        const pourHtml = pour.map(function (p) {
+          const cls = p.pct >= 85 ? 'badge-success' : p.pct >= 70 ? 'badge-warning' : 'badge-critical';
+          const barCls = p.pct >= 85 ? 'is-success' : p.pct >= 70 ? 'is-warning' : 'is-critical';
+          const ic = p.pct >= 85 ? 'check-circle' : p.pct >= 70 ? 'alert-triangle' : 'alert-circle';
+          return `<article class="card stack-sm">
+            <div class="row-between">
+              <span class="row" style="gap:var(--sp-2);">${ui.icon(p.iconName, { size: 16 })}<h3 class="card-title">${p.name}</h3></span>
+              <span class="badge ${cls} tabular">${ui.icon(ic, { size: 12 })}${p.pct}%</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill ${barCls}" style="width:${p.pct}%;"></div></div>
+            <p class="text-xs text-muted">${p.desc}</p>
+          </article>`;
+        }).join('');
+
+        ui.mountShell({
+          activeNav: 'dashboard',
+          title: 'Audit Overview',
+          subtitle: `Aggregated across ${results.length} real audited source${results.length === 1 ? '' : 's'}`,
+          headerActionsHtml: `<a class="btn btn-primary btn-sm" href="./dedup-hub.html">${ui.icon('layers', { size: 14 })}Open Deduplication Hub</a>`,
+          bodyHtml: `
+            <section class="card">
+              <div class="row-wrap" style="gap:var(--sp-6);">
+                <div class="score-ring-wrap" role="img" aria-label="Average compliance score ${score} out of 100">
+                  <svg class="score-ring-svg" viewBox="0 0 148 148" aria-hidden="true">
+                    <circle class="score-ring-track" cx="74" cy="74" r="${r}"></circle>
+                    <circle class="score-ring-arc" cx="74" cy="74" r="${r}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" style="stroke:${ringColor};"></circle>
+                  </svg>
+                  <div class="score-ring-label">
+                    <span class="score-ring-num">${score}</span>
+                    <span class="text-xs text-muted">of 100</span>
+                  </div>
+                </div>
+                <div class="stack-sm grow" style="max-width:520px;">
+                  <span class="badge badge-primary" style="width:fit-content;">${ui.icon('shield-check', { size: 12 })}WCAG 2.2 ${ui.escapeHtml(state.prefs.wcagTarget)}</span>
+                  <h2 class="page-title">POUR Compliance Summary</h2>
+                  <p class="text-sm text-muted">Computed dynamically from real DOMParser audit results stored in this browser.</p>
+                </div>
+              </div>
+            </section>
+            <section class="grid grid-4">${pourHtml}</section>
+          `,
+          onPrefChange: render
+        });
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

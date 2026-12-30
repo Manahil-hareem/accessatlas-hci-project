@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DOM Search &amp; Contrast — AccessAtlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-shell"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_UI;
+      const store = window.ACCESSATLAS_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      const params = new URLSearchParams(window.location.search);
+      function normalizeHex(raw, fallback) {
+        const cleaned = String(raw || '').trim();
+        const withHash = cleaned.startsWith('#') ? cleaned : `#${cleaned}`;
+        if (/^#[0-9a-fA-F]{6}$/.test(withHash)) return withHash.toUpperCase();
+        if (/^#[0-9a-fA-F]{3}$/.test(withHash)) {
+          const c = withHash.slice(1);
+          return `#${c[0]}${c[0]}${c[1]}${c[1]}${c[2]}${c[2]}`.toUpperCase();
+        }
+        return fallback;
+      }
+
+      let domQuery = '';
+      let fgHex = normalizeHex(params.get('fg'), '#4C3D6E');
+      let bgHex = normalizeHex(params.get('bg'), '#FAF8FF');
+      let suggestedFg = null;
+
+      function passBadge(label, ok) {
+        return `<span class="badge ${ok ? 'badge-success' : 'badge-critical'}">${ui.icon(ok ? 'check-circle' : 'alert-circle', { size: 12 })}${ui.escapeHtml(label)}: ${ok ? 'Pass' : 'Fail'}</span>`;
+      }
+
+      function render() {
+        const state = store.get();
+        const domIndex = state.domIndex || [];
+        const q = domQuery.trim().toLowerCase();
+        const matches = domIndex.filter(function (row) {
+          if (!q) return true;
+          const hay = `${row.selector} ${row.template} ${row.domSnippet} ${row.wcag} ${row.fixId} ${row.category}`.toLowerCase();
+          return hay.indexOf(q) !== -1;
+        });
+
+        const domSectionHtml = domIndex.length
+          ? `<section class="card stack" aria-labelledby="dom-heading">
+              <div class="row-between row-wrap">
+                <h2 class="section-title" id="dom-heading">DOM Search Index</h2>
+                <span class="badge badge-success tabular">${ui.icon('code', { size: 12 })}${matches.length} result${matches.length === 1 ? '' : 's'}</span>
+              </div>
+              <input id="dom-search-input" class="input mono" type="search" placeholder="Filter selectors, HTML snippets, sources, or WCAG rules..." value="${ui.escapeHtml(domQuery)}" aria-label="Search DOM index" />
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Selector &amp; Snippet</th>
+                      <th>Source</th>
+                      <th>WCAG</th>
+                      <th>Severity</th>
+                      <th class="num">Fix</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${matches.length
+                      ? matches.map(function (row) {
+                          return `<tr>
+                            <td>
+                              <div class="stack-sm" style="gap:4px;">
+                                <code class="selector-tag">${ui.escapeHtml(row.selector)}</code>
+                                <span class="mono text-xs text-muted">${ui.escapeHtml(row.domSnippet)}</span>
+                              </div>
+                            </td>
+                            <td class="text-xs">${ui.escapeHtml(row.template)}</td>
+                            <td>${ui.renderWcagBadge(row.wcag)}</td>
+                            <td>${ui.renderSeverityBadge(row.severity)}</td>
+                            <td class="num"><a class="btn btn-tonal btn-sm" href="./issue-detail.html?id=${encodeURIComponent(row.fixId)}">${ui.escapeHtml(row.fixId)}</a></td>
+                          </tr>`;
+                        }).join('')
+                      : `<tr><td colspan="5" class="text-muted" style="text-align:center;padding:var(--sp-6);">No selectors match "${ui.escapeHtml(domQuery)}".</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            </section>`
+          : `<section class="card card-surface">
+              <div class="row-between row-wrap" style="gap:var(--sp-3);">
+                <div class="stack-sm" style="gap:4px;">
+                  <h2 class="section-title">DOM Search Index</h2>
+                  <p class="text-sm text-muted">No DOM records captured yet. Run a real audit to search extracted selectors and snippets here.</p>
+                </div>
+                <a class="btn btn-primary btn-sm" href="./workspace.html">${ui.icon('zap', { size: 14 })}Run Quick Check</a>
+              </div>
+            </section>`;
+
+        const ratio = ui.computeContrastRatio(fgHex, bgHex) || 1;
+        const ratioStr = ratio.toFixed(2);
+        const aaNormal = ratio >= 4.5;
+        const aaLarge = ratio >= 3.0;
+        const aaaNormal = ratio >= 7.0;
+        const aaaLarge = ratio >= 4.5;
+        const sugRatio = suggestedFg ? ui.computeContrastRatio(suggestedFg, bgHex) : null;
+
+        const suggestionBanner = suggestedFg
+          ? `<div class="banner banner-success row-between row-wrap">
+              <div class="row-wrap" style="gap:var(--sp-3);">
+                <span class="contrast-pair">
+                  <span class="contrast-swatch" style="color:${ui.escapeHtml(suggestedFg)};background:${ui.escapeHtml(bgHex)};">Aa</span>
+                  <span class="contrast-ratio">${sugRatio.toFixed(2)}:1</span>
+                </span>
+                <span class="text-sm">Suggested color: <span class="selector-tag">${ui.escapeHtml(suggestedFg)}</span></span>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="apply-sug-btn">Apply Suggested Color</button>
+            </div>`
+          : '';
+
+        const bodyHtml = `
+          ${domSectionHtml}
+
+          <section class="card stack" aria-labelledby="contrast-heading">
+            <div class="row-between row-wrap">
+              <div class="stack-sm" style="gap:4px;">
+                <span class="badge badge-primary" style="width:fit-content;">${ui.icon('contrast', { size: 12 })}W3C Relative Luminance</span>
+                <h2 class="section-title" id="contrast-heading">Live WCAG 2.2 Color Contrast Calculator</h2>
+              </div>
+              <div class="row-wrap no-print" style="gap:var(--sp-2);">
+                <button type="button" class="btn btn-sm" id="swap-btn">${ui.icon('refresh', { size: 14 })}Swap Colors</button>
+                <button type="button" class="btn btn-primary btn-sm" id="suggest-btn">${ui.icon('sparkles', { size: 14 })}Suggest Accessible Fix</button>
+              </div>
+            </div>
+
+            <div class="grid grid-3" style="align-items:end;">
+              <div class="field">
+                <label class="field-label" for="fg-hex">Foreground</label>
+                <div class="color-input-row">
+                  <input type="color" id="fg-pick" class="color-picker" value="${ui.escapeHtml(fgHex)}" aria-label="Foreground picker" />
+                  <input type="text" id="fg-hex" class="input mono" value="${ui.escapeHtml(fgHex)}" maxlength="7" />
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="bg-hex">Background</label>
+                <div class="color-input-row">
+                  <input type="color" id="bg-pick" class="color-picker" value="${ui.escapeHtml(bgHex)}" aria-label="Background picker" />
+                  <input type="text" id="bg-hex" class="input mono" value="${ui.escapeHtml(bgHex)}" maxlength="7" />
+                </div>
+              </div>
+              <div class="stat-card" style="padding:var(--sp-3) var(--sp-4);">
+                <span class="stat-label">Contrast Ratio</span>
+                <span class="stat-value ${aaNormal ? 'is-success' : aaLarge ? 'is-warning' : 'is-critical'}">${ratioStr}:1</span>
+              </div>
+            </div>
+
+            <div class="contrast-preview-box" style="color:${ui.escapeHtml(fgHex)};background:${ui.escapeHtml(bgHex)};">
+              <p style="font-size:1.5rem;font-weight:700;line-height:1.25;">Large Text Preview (24px Bold)</p>
+              <p style="font-size:1rem;line-height:1.5;">Normal Text Preview — Test accessible color pairings before shipping component updates.</p>
+            </div>
+
+            <div class="row-wrap" style="gap:var(--sp-2);">
+              ${passBadge('AA Normal (4.5:1)', aaNormal)}
+              ${passBadge('AA Large (3.0:1)', aaLarge)}
+              ${passBadge('AAA Normal (7.0:1)', aaaNormal)}
+              ${passBadge('AAA Large (4.5:1)', aaaLarge)}
+            </div>
+
+            ${suggestionBanner}
+          </section>
+        `;
+
+        ui.mountShell({
+          activeNav: 'dom-search',
+          title: 'DOM Search & Contrast',
+          subtitle: 'Search real audited selectors and test color contrast live',
+          bodyHtml,
+          onPrefChange: render
+        });
+
+        const domInput = document.getElementById('dom-search-input');
+        if (domInput) {
+          domInput.addEventListener('input', function () {
+            const pos = domInput.selectionStart;
+            domQuery = domInput.value;
+            render();
+            const next = document.getElementById('dom-search-input');
+            if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (_e) {} }
+          });
+        }
+
+        const fgPick = document.getElementById('fg-pick');
+        const bgPick = document.getElementById('bg-pick');
+        const fgEl = document.getElementById('fg-hex');
+        const bgEl = document.getElementById('bg-hex');
+
+        fgPick.addEventListener('input', function () { fgHex = fgPick.value.toUpperCase(); suggestedFg = null; render(); });
+        bgPick.addEventListener('input', function () { bgHex = bgPick.value.toUpperCase(); suggestedFg = null; render(); });
+        fgEl.addEventListener('change', function () { fgHex = normalizeHex(fgEl.value, fgHex); suggestedFg = null; render(); });
+        bgEl.addEventListener('change', function () { bgHex = normalizeHex(bgEl.value, bgHex); suggestedFg = null; render(); });
+        document.getElementById('swap-btn').addEventListener('click', function () {
+          const tmp = fgHex; fgHex = bgHex; bgHex = tmp; suggestedFg = null; render();
+        });
+        document.getElementById('suggest-btn').addEventListener('click', function () {
+          const min = store.get().prefs.wcagTarget === 'AAA' ? 7.0 : 4.5;
+          suggestedFg = window.ACCESSATLAS_AUDITOR.suggestAccessibleColor(fgHex, bgHex, min);
+          render();
+          if (suggestedFg === fgHex) {
+            ui.showToast({ message: `Already meets WCAG ${store.get().prefs.wcagTarget} (${ratioStr}:1).`, variant: 'success', duration: 2800 });
+          }
+        });
+        const applyBtn = document.getElementById('apply-sug-btn');
+        if (applyBtn) {
+          applyBtn.addEventListener('click', function () {
+            fgHex = suggestedFg; suggestedFg = null; render();
+            ui.showToast({ message: `Applied accessible color ${fgHex}.`, variant: 'success', duration: 2800 });
+          });
+        }
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>
