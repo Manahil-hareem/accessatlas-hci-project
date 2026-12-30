@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#5B21B6" />
+  <title>Fix Detail — AccessAtlas</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-app"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_APP_UI;
+      const store = window.ACCESSATLAS_APP_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      const params = new URLSearchParams(window.location.search);
+      const requestedId = params.get('id') || '';
+      let activeCodeTab = 'broken';
+
+      function render() {
+        const state = store.get();
+        const fixes = state.templateFixes || [];
+        const fix = fixes.find(function (f) { return f.id === requestedId; }) || fixes[0];
+
+        if (!fix) {
+          ui.mountAppShell({
+            activeTab: 'fixes',
+            title: 'Fix Detail',
+            backHref: './fixes.html',
+            backLabel: 'Back to Fixes',
+            bodyHtml: `
+              <section class="empty-state" style="margin-top:var(--sp-4);">
+                <span class="brand-mark" style="width:44px;height:44px;">${ui.icon('info', { size: 20 })}</span>
+                <div class="stack-sm" style="gap:4px;">
+                  <h2 class="section-title">No fix card selected</h2>
+                  <p class="text-sm text-muted">Run a real audit first or return to Fixes to inspect a grouped issue.</p>
+                </div>
+                <a class="btn btn-primary btn-cta" href="./workspace.html">${ui.icon('zap', { size: 16 })}Run Your First Check</a>
+              </section>
+            `
+          });
+          return;
+        }
+
+        const isResolved = state.resolvedFixIds.indexOf(fix.id) !== -1;
+        const isFp = state.falsePositiveFixIds.indexOf(fix.id) !== -1;
+        const isReadOnly = state.auth.role === 'client_readonly';
+
+        const statusPill = isResolved
+          ? `<span class="badge badge-success">${ui.icon('check-circle', { size: 12 })}Resolved</span>`
+          : isFp
+            ? `<span class="badge badge-neutral">${ui.icon('info', { size: 12 })}False Positive</span>`
+            : `<span class="badge badge-critical">${ui.icon('alert-circle', { size: 12 })}Open</span>`;
+
+        const readOnlyBanner = isReadOnly
+          ? `<div class="banner banner-warning">${ui.icon('eye', { size: 16 })}<span><strong>Client Read-Only:</strong> Mutations are disabled. Switch role in <a href="./profile.html" class="font-semibold">Profile</a>.</span></div>`
+          : '';
+
+        const affected = Array.isArray(fix.affectedUrls) ? fix.affectedUrls : [];
+        const urlsHtml = affected.map(function (u) {
+          return `<li class="text-xs mono" style="padding:6px 0;border-bottom:1px solid var(--border);word-break:break-all;">${ui.escapeHtml(u)}</li>`;
+        }).join('');
+
+        const contrastSection = fix.fg && fix.bg && fix.fixedFg
+          ? `<section class="card stack-sm" aria-label="Inline contrast summary">
+              <div class="row-between">
+                <h3 class="card-title">Contrast Summary</h3>
+                <span class="badge badge-critical">${ui.icon('alert-circle', { size: 11 })}${ui.escapeHtml(fix.currentRatio)} Fail</span>
+              </div>
+              <div class="row-wrap" style="gap:var(--sp-2);">
+                <span class="contrast-pair"><span class="contrast-swatch" style="color:${ui.escapeHtml(fix.fg)};background:${ui.escapeHtml(fix.bg)};">Aa</span><span class="contrast-ratio">${ui.escapeHtml(fix.currentRatio)}</span></span>
+                <span aria-hidden="true">→</span>
+                <span class="contrast-pair"><span class="contrast-swatch" style="color:${ui.escapeHtml(fix.fixedFg)};background:${ui.escapeHtml(fix.bg)};">Aa</span><span class="contrast-ratio">${ui.escapeHtml(fix.fixedRatio)} Pass</span></span>
+              </div>
+              <a class="btn btn-tonal btn-cta" href="./contrast.html?fg=${encodeURIComponent(fix.fg)}&bg=${encodeURIComponent(fix.bg)}">${ui.icon('contrast', { size: 16 })}Test in Contrast Checker</a>
+            </section>`
+          : `<section class="card stack-sm">
+              <h3 class="card-title">Color Contrast Check</h3>
+              <p class="text-sm text-muted">This is a structural or semantic finding. You can still test related colors anytime.</p>
+              <a class="btn btn-tonal btn-cta" href="./contrast.html">${ui.icon('contrast', { size: 16 })}Open Contrast Checker</a>
+            </section>`;
+
+        const fpBtn = isReadOnly
+          ? `<button type="button" class="btn btn-cta" disabled>${isFp ? 'False Positive' : 'Mark False Positive'}</button>`
+          : isFp
+            ? `<button type="button" class="btn btn-cta" id="fp-toggle-btn">${ui.icon('undo', { size: 16 })}Remove False Positive</button>`
+            : `<button type="button" class="btn btn-cta" id="fp-toggle-btn">${ui.icon('info', { size: 16 })}Mark False Positive</button>`;
+
+        const stickyResolveBtn = isReadOnly
+          ? `<button type="button" class="btn btn-primary" disabled>${isResolved ? 'Resolved' : 'Mark Resolved'}</button>`
+          : isResolved
+            ? `<button type="button" class="btn" id="sticky-reopen-btn">${ui.icon('undo', { size: 16 })}Reopen Fix</button>`
+            : `<button type="button" class="btn btn-primary" id="sticky-resolve-btn">${ui.icon('check', { size: 16 })}Mark Resolved</button>`;
+
+        const stickyBarHtml = `<div class="sticky-action-bar" role="region" aria-label="Fix triage actions">
+          <button type="button" class="btn" id="sticky-copy-btn">${ui.icon('copy', { size: 16 })}Copy CSS Selector</button>
+          ${stickyResolveBtn}
+        </div>`;
+
+        const bodyHtml = `
+          ${readOnlyBanner}
+
+          <section class="banner banner-primary">
+            ${ui.icon('layers', { size: 18 })}
+            <p class="text-xs"><strong>Impact:</strong> Found across <strong>${affected.length} audited source${affected.length === 1 ? '' : 's'}</strong>.</p>
+          </section>
+
+          <section class="card stack-sm">
+            <div class="row-wrap" style="gap:6px;">
+              ${statusPill}
+              ${ui.renderSeverityBadge(fix.severity)}
+              ${ui.renderWcagBadge(fix.wcag)}
+            </div>
+            <h2 class="page-title">${ui.escapeHtml(fix.title)}</h2>
+            <p class="text-sm text-muted">${ui.escapeHtml(fix.summary)}</p>
+            <div class="stack-sm" style="gap:4px;">
+              <span class="eyebrow">CSS Selector</span>
+              <code class="selector-scroll">${ui.escapeHtml(fix.selector)}</code>
+            </div>
+          </section>
+
+          <section class="card stack-sm" aria-label="Code comparison">
+            <div class="tablist" role="tablist" aria-label="DOM snippet tabs">
+              <button type="button" class="tab-btn" id="tab-broken" role="tab" aria-selected="${activeCodeTab === 'broken'}" aria-controls="panel-code" tabindex="${activeCodeTab === 'broken' ? '0' : '-1'}">${ui.icon('alert-circle', { size: 15 })}Broken DOM</button>
+              <button type="button" class="tab-btn" id="tab-fixed" role="tab" aria-selected="${activeCodeTab === 'fixed'}" aria-controls="panel-code" tabindex="${activeCodeTab === 'fixed' ? '0' : '-1'}">${ui.icon('check-circle', { size: 15 })}Accessible Fix</button>
+            </div>
+            <div id="panel-code" role="tabpanel" aria-labelledby="${activeCodeTab === 'broken' ? 'tab-broken' : 'tab-fixed'}">
+              <pre class="code-block ${activeCodeTab === 'broken' ? 'is-broken' : 'is-fixed'}"><code>${ui.escapeHtml(activeCodeTab === 'broken' ? fix.brokenHtml : fix.fixedHtml)}</code></pre>
+            </div>
+          </section>
+
+          ${contrastSection}
+
+          <section class="card stack-sm" aria-labelledby="affected-heading">
+            <h3 class="card-title" id="affected-heading">Affected Sources (${affected.length})</h3>
+            <ul style="list-style:none;margin:0;padding:0;">${urlsHtml}</ul>
+            <div style="padding-top:var(--sp-2);">${fpBtn}</div>
+          </section>
+        `;
+
+        ui.mountAppShell({
+          activeTab: 'fixes',
+          title: `Fix #${fix.id}`,
+          backHref: './fixes.html',
+          backLabel: 'Back to Fixes',
+          hasStickyBar: true,
+          stickyBarHtml,
+          bodyHtml
+        });
+
+        const tabBroken = document.getElementById('tab-broken');
+        const tabFixed = document.getElementById('tab-fixed');
+        function switchTab(nextTab, focusTarget) {
+          activeCodeTab = nextTab;
+          render();
+          if (focusTarget) {
+            const el = document.getElementById(nextTab === 'broken' ? 'tab-broken' : 'tab-fixed');
+            if (el) el.focus();
+          }
+        }
+        tabBroken.addEventListener('click', function () { switchTab('broken', false); });
+        tabFixed.addEventListener('click', function () { switchTab('fixed', false); });
+        [tabBroken, tabFixed].forEach(function (tab) {
+          tab.addEventListener('keydown', function (e) {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+              e.preventDefault();
+              switchTab(activeCodeTab === 'broken' ? 'fixed' : 'broken', true);
+            }
+          });
+        });
+
+        document.getElementById('sticky-copy-btn').addEventListener('click', function () {
+          ui.copyText(fix.selector, `Copied selector: ${fix.selector}`);
+        });
+        const resolveBtn = document.getElementById('sticky-resolve-btn');
+        if (resolveBtn) {
+          resolveBtn.addEventListener('click', function () {
+            store.resolveFix(fix.id);
+            render();
+            ui.showToast({ message: `${fix.id} marked Resolved.`, variant: 'success', duration: 5000, undoLabel: 'Undo', onUndo() { store.undoLastAction(); render(); } });
+          });
+        }
+        const reopenBtn = document.getElementById('sticky-reopen-btn');
+        if (reopenBtn) {
+          reopenBtn.addEventListener('click', function () {
+            store.reopenFix(fix.id); render(); ui.showToast({ message: `${fix.id} reopened.`, duration: 3000 });
+          });
+        }
+        const fpToggle = document.getElementById('fp-toggle-btn');
+        if (fpToggle && !isReadOnly) {
+          fpToggle.addEventListener('click', function () {
+            if (isFp) { store.reopenFix(fix.id); render(); ui.showToast({ message: `${fix.id} restored to Open.`, duration: 3000 }); }
+            else { store.markFalsePositive(fix.id); render(); ui.showToast({ message: `${fix.id} marked False Positive.`, duration: 5000, undoLabel: 'Undo', onUndo() { store.undoLastAction(); render(); } }); }
+          });
+        }
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

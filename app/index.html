@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#5B21B6" />
+  <title>AccessAtlas — Accessible Web Auditing</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+</head>
+<body>
+  <div id="aa-app"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_APP_UI;
+      const store = window.ACCESSATLAS_APP_STATE;
+
+      const bodyHtml = `
+        <section class="landing-hero" aria-labelledby="hero-heading">
+          <span class="badge badge-primary">${ui.icon('shield-check', { size: 12 })}WCAG 2.2 Auditor</span>
+          <h1 id="hero-heading" class="landing-title">Spot accessibility barriers clearly. Fix them once.</h1>
+          <p class="landing-lead">
+            Inspect real HTML and sitemaps directly on your phone or tablet—turning repetitive errors into calm, actionable fixes.
+          </p>
+          <div class="stack-sm" style="width:100%;max-width:340px;margin-top:var(--sp-2);">
+            <a class="btn btn-primary btn-cta" href="./login.html">Sign In</a>
+            <button type="button" class="btn btn-cta" id="hero-trial-btn">Start Free Trial</button>
+          </div>
+        </section>
+
+        <section id="how-it-works" class="how-section stack" aria-labelledby="how-heading">
+          <div class="stack-sm" style="text-align:center;align-items:center;">
+            <span class="eyebrow">How It Works</span>
+            <h2 id="how-heading" class="page-title">Three calm steps to a clearer site</h2>
+          </div>
+
+          <article class="card is-shimmer stack-sm">
+            <span class="step-num" aria-hidden="true">1</span>
+            <h3 class="card-title">Bring a page or sitemap</h3>
+            <p class="text-sm text-muted">
+              Paste a link, pick a local HTML document, or attach a sitemap file. Everything runs locally in your browser.
+            </p>
+          </article>
+
+          <article class="card is-shimmer stack-sm">
+            <span class="step-num" aria-hidden="true">2</span>
+            <h3 class="card-title">Review real findings</h3>
+            <p class="text-sm text-muted">
+              AccessAtlas checks language, labels, headings, contrast, alt text, and keyboard access with plain-language fixes.
+            </p>
+          </article>
+
+          <article class="card is-shimmer stack-sm">
+            <span class="step-num" aria-hidden="true">3</span>
+            <h3 class="card-title">Fix &amp; share cleanly</h3>
+            <p class="text-sm text-muted">
+              Group repeated issues into one fix card, double-check color contrast, and export a clean report whenever you are ready.
+            </p>
+          </article>
+        </section>
+      `;
+
+      ui.mountAppShell({
+        title: 'AccessAtlas',
+        showHowLink: true,
+        isLanding: true,
+        hideBottomNav: true,
+        bodyHtml
+      });
+
+      document.getElementById('hero-trial-btn').addEventListener('click', function () {
+        store.startFreeTrial();
+        window.location.href = './workspace.html';
+      });
+    })();
+  </script>
+</body>
+</html>

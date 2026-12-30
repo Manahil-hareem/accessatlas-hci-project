@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#5B21B6" />
+  <title>Create Account — AccessAtlas</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+</head>
+<body>
+  <div id="aa-app"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_APP_UI;
+      const store = window.ACCESSATLAS_APP_STATE;
+      const state = store.get();
+
+      const migrationBanner = store.hasTrialData()
+        ? `<div class="banner banner-primary">${ui.icon('info', { size: 16 })}<p class="text-xs"><strong>Trial data found.</strong> Creating an account preserves all queued checks and imported files.</p></div>`
+        : '';
+
+      const bodyHtml = `
+        <section class="card stack" aria-labelledby="signup-heading">
+          <div class="stack-sm" style="gap:4px;">
+            <span class="eyebrow">Local Account</span>
+            <h1 id="signup-heading" class="page-title">Create Account</h1>
+            <p class="text-sm text-muted">Passwords are stored locally using SHA-256 hashing. Zero external servers required.</p>
+          </div>
+
+          ${migrationBanner}
+
+          <div id="signup-form-err" class="banner banner-critical" role="alert" hidden>
+            ${ui.icon('alert-circle', { size: 16 })}
+            <span id="signup-err-text"></span>
+          </div>
+
+          <form id="signup-form" class="stack" novalidate>
+            <div class="field">
+              <label class="field-label" for="signup-name">Full name</label>
+              <input id="signup-name" class="input" type="text" autocomplete="name" placeholder="Alex Rivera" required />
+              <span class="field-error" id="signup-name-err" role="alert" hidden></span>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="signup-email">Email address</label>
+              <input id="signup-email" class="input" type="email" autocomplete="email" placeholder="alex@agency.com" required />
+              <span class="field-error" id="signup-email-err" role="alert" hidden></span>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="signup-password">Password</label>
+              <input id="signup-password" class="input" type="password" autocomplete="new-password" placeholder="Minimum 6 characters" required />
+              <span class="field-error" id="signup-password-err" role="alert" hidden></span>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label class="field-label" for="signup-role">Role</label>
+                <select id="signup-role" class="select">
+                  <option value="agency_dev">Agency Developer</option>
+                  <option value="client_readonly">Client Read-Only</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="signup-wcag">WCAG Target</label>
+                <select id="signup-wcag" class="select">
+                  <option value="AA"${state.prefs.wcagTarget === 'AA' ? ' selected' : ''}>AA</option>
+                  <option value="AAA"${state.prefs.wcagTarget === 'AAA' ? ' selected' : ''}>AAA</option>
+                </select>
+              </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-cta" id="signup-submit-btn">Create Account</button>
+          </form>
+
+          <div class="divider"></div>
+
+          <div class="stack-sm">
+            <button type="button" class="btn btn-cta" id="start-trial-btn">Start Free Trial</button>
+            <a class="btn btn-ghost btn-cta" href="./login.html">Already have an account? Sign In</a>
+          </div>
+        </section>
+      `;
+
+      ui.mountAppShell({
+        title: 'Create Account',
+        backHref: './index.html',
+        backLabel: 'Back to Home',
+        hideBottomNav: true,
+        bodyHtml
+      });
+
+      const form = document.getElementById('signup-form');
+      const nameEl = document.getElementById('signup-name');
+      const emailEl = document.getElementById('signup-email');
+      const passEl = document.getElementById('signup-password');
+      const roleEl = document.getElementById('signup-role');
+      const wcagEl = document.getElementById('signup-wcag');
+      const formErr = document.getElementById('signup-form-err');
+      const formErrText = document.getElementById('signup-err-text');
+      const submitBtn = document.getElementById('signup-submit-btn');
+
+      const errs = [
+        [nameEl, document.getElementById('signup-name-err')],
+        [emailEl, document.getElementById('signup-email-err')],
+        [passEl, document.getElementById('signup-password-err')]
+      ];
+
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        formErr.hidden = true; formErrText.textContent = '';
+        errs.forEach(function (pair) {
+          pair[1].hidden = true;
+          pair[0].classList.remove('is-invalid');
+          pair[0].removeAttribute('aria-invalid');
+        });
+
+        let firstBad = null;
+        if (nameEl.value.trim().length < 2) {
+          errs[0][1].textContent = 'Please enter your full name.';
+          errs[0][1].hidden = false;
+          nameEl.classList.add('is-invalid');
+          nameEl.setAttribute('aria-invalid', 'true');
+          firstBad = firstBad || nameEl;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailEl.value.trim())) {
+          errs[1][1].textContent = 'Please enter a valid email address.';
+          errs[1][1].hidden = false;
+          emailEl.classList.add('is-invalid');
+          emailEl.setAttribute('aria-invalid', 'true');
+          firstBad = firstBad || emailEl;
+        }
+        if (passEl.value.length < 6) {
+          errs[2][1].textContent = 'Password must be at least 6 characters.';
+          errs[2][1].hidden = false;
+          passEl.classList.add('is-invalid');
+          passEl.setAttribute('aria-invalid', 'true');
+          firstBad = firstBad || passEl;
+        }
+        if (firstBad) { firstBad.focus(); return; }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Creating account...';
+
+        try {
+          const res = await store.registerUser({
+            name: nameEl.value.trim(),
+            email: emailEl.value.trim(),
+            password: passEl.value,
+            role: roleEl.value,
+            wcagTarget: wcagEl.value
+          });
+          if (!res || !res.ok) {
+            formErrText.textContent = (res && res.error) || 'Unable to create account.';
+            formErr.hidden = false;
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Create Account';
+            return;
+          }
+          window.location.href = './workspace.html';
+        } catch (_err) {
+          formErrText.textContent = 'Unable to create account right now. Please try again.';
+          formErr.hidden = false;
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Create Account';
+        }
+      });
+
+      document.getElementById('start-trial-btn').addEventListener('click', function () {
+        store.startFreeTrial();
+        window.location.href = './workspace.html';
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#5B21B6" />
+  <title>Profile &amp; Settings — AccessAtlas</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-app"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_APP_UI;
+      const store = window.ACCESSATLAS_APP_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      function render() {
+        const state = store.get();
+        const prefs = state.prefs;
+        const isDark = prefs.theme === 'dark';
+
+        const bodyHtml = `
+          <section class="card stack-sm" aria-label="Account status">
+            <div class="row-between">
+              <span class="badge badge-success">${ui.icon('check-circle', { size: 12 })}Signed In</span>
+              <span class="text-xs text-muted">${state.auth.role === 'client_readonly' ? 'Client Read-Only' : 'Agency Developer'}</span>
+            </div>
+            <h2 class="section-title">${ui.escapeHtml(state.auth.name)}</h2>
+            <p class="text-sm text-muted">${ui.escapeHtml(state.auth.email)}</p>
+          </section>
+
+          <section class="card stack-sm" aria-label="Workspace role switcher">
+            <span class="field-label">Role Switcher</span>
+            <div class="segmented" role="group" aria-label="Workspace role">
+              <button type="button" class="seg-btn" id="role-dev-btn" aria-pressed="${state.auth.role === 'agency_dev'}">Agency Developer</button>
+              <button type="button" class="seg-btn" id="role-ro-btn" aria-pressed="${state.auth.role === 'client_readonly'}">Client Read-Only</button>
+            </div>
+          </section>
+
+          <section class="card stack-sm" aria-labelledby="prefs-title">
+            <h2 class="section-title" id="prefs-title">Accessibility Preferences</h2>
+
+            <div class="switch-row">
+              <div class="stack-sm" style="gap:2px;">
+                <span class="font-semibold text-sm">Dark Mode</span>
+                <span class="text-xs text-muted">Velvet Midnight theme, synced with header switch</span>
+              </div>
+              <button type="button" class="pref-switch" id="prof-dark-switch" role="switch" aria-checked="${isDark}" aria-label="Dark Mode">
+                <span class="pref-switch-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="switch-row">
+              <div class="stack-sm" style="gap:2px;">
+                <span class="font-semibold text-sm">High-Contrast Mode</span>
+                <span class="text-xs text-muted">Solid borders, opaque cards, and 3px focus outlines</span>
+              </div>
+              <button type="button" class="pref-switch" id="prof-hc-switch" role="switch" aria-checked="${Boolean(prefs.highContrast)}" aria-label="High-Contrast Mode">
+                <span class="pref-switch-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="switch-row">
+              <div class="stack-sm" style="gap:2px;">
+                <span class="font-semibold text-sm">Large Text Mode (115%)</span>
+                <span class="text-xs text-muted">Scales base typography across every screen</span>
+              </div>
+              <button type="button" class="pref-switch" id="prof-lt-switch" role="switch" aria-checked="${Boolean(prefs.largeText)}" aria-label="Large Text Mode">
+                <span class="pref-switch-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="stack-sm" style="padding-top:var(--sp-3);">
+              <span class="field-label">Default WCAG Target</span>
+              <div class="segmented" role="group" aria-label="Default WCAG Target">
+                <button type="button" class="seg-btn" id="wcag-aa-btn" aria-pressed="${prefs.wcagTarget === 'AA'}">WCAG 2.2 AA</button>
+                <button type="button" class="seg-btn" id="wcag-aaa-btn" aria-pressed="${prefs.wcagTarget === 'AAA'}">WCAG 2.2 AAA</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="stack-sm" aria-label="Workspace utilities">
+            <a class="link-row" href="./how-to-use.html">
+              <span class="link-row-icon">${ui.icon('book-open', { size: 18 })}</span>
+              <span class="grow font-semibold text-sm">How to Use AccessAtlas</span>
+              ${ui.icon('chevron-right', { size: 16 })}
+            </a>
+            <a class="link-row" href="./summary.html">
+              <span class="link-row-icon">${ui.icon('bar-chart', { size: 18 })}</span>
+              <span class="grow font-semibold text-sm">Executive Scorecard &amp; Export</span>
+              ${ui.icon('chevron-right', { size: 16 })}
+            </a>
+            <a class="link-row" href="./imported-files.html">
+              <span class="link-row-icon">${ui.icon('file-text', { size: 18 })}</span>
+              <span class="grow font-semibold text-sm">Imported Files (${state.importedFilesHistory.length})</span>
+              ${ui.icon('chevron-right', { size: 16 })}
+            </a>
+            <a class="link-row" href="./alerts.html">
+              <span class="link-row-icon">${ui.icon('bell', { size: 18 })}</span>
+              <span class="grow font-semibold text-sm">Audit Alerts (${store.getUnreadAlertCount()} unread)</span>
+              ${ui.icon('chevron-right', { size: 16 })}
+            </a>
+          </section>
+
+          <section class="stack-sm">
+            <button type="button" class="btn btn-cta" id="profile-signout-btn">${ui.icon('log-out', { size: 16 })}Sign Out</button>
+            <button type="button" class="btn btn-danger btn-cta" id="reset-workspace-btn">${ui.icon('trash', { size: 16 })}Reset Workspace Data</button>
+          </section>
+        `;
+
+        ui.mountAppShell({ activeTab: 'profile', title: 'Profile', bodyHtml });
+
+        document.getElementById('prof-dark-switch').addEventListener('click', function () { store.toggleTheme(); render(); });
+        document.getElementById('prof-hc-switch').addEventListener('click', function () {
+          const n = store.toggleHighContrast();
+          render();
+          ui.showToast({ message: n.prefs.highContrast ? 'High-Contrast Mode enabled.' : 'High-Contrast Mode disabled.', duration: 2400 });
+        });
+        document.getElementById('prof-lt-switch').addEventListener('click', function () {
+          const n = store.toggleLargeText();
+          render();
+          ui.showToast({ message: n.prefs.largeText ? 'Large Text Mode (115%) enabled.' : 'Large Text Mode disabled.', duration: 2400 });
+        });
+        document.getElementById('wcag-aa-btn').addEventListener('click', function () { store.setWcagTarget('AA'); render(); ui.showToast({ message: 'WCAG target set to AA.', duration: 2400 }); });
+        document.getElementById('wcag-aaa-btn').addEventListener('click', function () { store.setWcagTarget('AAA'); render(); ui.showToast({ message: 'WCAG target set to AAA.', duration: 2400 }); });
+        document.getElementById('role-dev-btn').addEventListener('click', function () { store.setRole('agency_dev'); render(); ui.showToast({ message: 'Role set to Agency Developer.', duration: 2600 }); });
+        document.getElementById('role-ro-btn').addEventListener('click', function () { store.setRole('client_readonly'); render(); ui.showToast({ message: 'Role set to Client Read-Only.', duration: 2600 }); });
+        document.getElementById('profile-signout-btn').addEventListener('click', function () { store.signOut(); });
+        document.getElementById('reset-workspace-btn').addEventListener('click', function () {
+          ui.openConfirmModal({
+            eyebrow: 'Reset Workspace',
+            title: 'Reset Workspace Data?',
+            body: 'Clears queued URLs, imported files history, audited results, and resolved issues. Your account and preferences remain saved.',
+            confirmLabel: 'Reset Data',
+            onConfirm() {
+              store.reset({ keepPrefs: true, keepAuth: true });
+              render();
+              ui.showToast({ message: 'Workspace data cleared.', variant: 'success', duration: 3200 });
+            }
+          });
+        });
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

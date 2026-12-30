@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#5B21B6" />
+  <title>Imported Files — AccessAtlas</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-app"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_APP_UI;
+      const store = window.ACCESSATLAS_APP_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      function handleFile(file) {
+        if (!file) return;
+        const quota = store.getQuotaStatus();
+        store.parseUploadedFile(file).then(function (result) {
+          if (result.isHtmlFile) {
+            const state = store.get();
+            const auditRes = window.ACCESSATLAS_AUDITOR.auditHtmlString(result.htmlContent, result.fileName, state.selectedCategories);
+            store.saveAuditResult(auditRes);
+            store.addCrawlRun({ site: result.fileName, pagesScanned: 1, rawViolations: auditRes.totalViolations, criticalCount: auditRes.criticalCount, score: auditRes.score, trigger: 'HTML file import' });
+            store.recordImport({ fileName: result.fileName, fileType: result.fileType, urlCount: 1, totalFound: 1, duplicateCount: 0, capped: false, urls: [] });
+            render();
+            ui.showToast({ message: `Audited ${result.fileName}: ${auditRes.totalViolations} finding${auditRes.totalViolations === 1 ? '' : 's'} (Score ${auditRes.score}).`, variant: 'success' });
+            return;
+          }
+
+          if (!result.totalFound) {
+            ui.showToast({ message: `No valid URLs found in ${result.fileName}.`, variant: 'warning' });
+            return;
+          }
+          const dups = result.duplicateInFileCount + result.duplicateInQueueCount;
+          if (!result.newUrls.length) {
+            ui.showToast({ message: `All ${result.totalFound} URLs in ${result.fileName} are already queued.`, variant: 'warning' });
+            return;
+          }
+
+          const commitImp = function (urls, capped) {
+            const added = store.addReadyUrls(urls);
+            store.recordImport({ fileName: result.fileName, fileType: result.fileType, urlCount: added.added, totalFound: result.totalFound, duplicateCount: dups, capped: Boolean(capped), urls });
+            render();
+            ui.showToast({
+              message: `Imported ${added.added} URL${added.added === 1 ? '' : 's'} from ${result.fileName}${dups ? ` (${dups} duplicate${dups === 1 ? '' : 's'} skipped)` : ''}.`,
+              variant: 'success'
+            });
+          };
+
+          if (result.totalFound > quota.maxUrlsPerFile) {
+            ui.openOverLimitFileModal({
+              fileName: result.fileName,
+              totalFound: result.totalFound,
+              cap: quota.maxUrlsPerFile,
+              onImportCapped(cap) { commitImp(result.newUrls.slice(0, cap), true); }
+            });
+            return;
+          }
+          commitImp(result.newUrls, false);
+        }).catch(function (err) {
+          ui.showToast({ message: err && err.message ? err.message : 'Unable to import file.', variant: 'critical' });
+        });
+      }
+
+      function render() {
+        const state = store.get();
+        const quota = store.getQuotaStatus();
+        const history = state.importedFilesHistory || [];
+
+        const listHtml = history.length
+          ? history.map(function (item) {
+              const isHtml = item.fileType === 'html' || item.fileType === 'htm';
+              const accepted = Number(item.urlCount) || 0;
+              const total = Number(item.totalFound) || accepted;
+              const cappedCount = Math.max(0, total - accepted);
+              const statusBadge = isHtml
+                ? `<span class="badge badge-primary">${ui.icon('shield-check', { size: 12 })}Audited directly</span>`
+                : item.capped
+                  ? `<span class="badge badge-warning">${ui.icon('alert-triangle', { size: 12 })}${accepted} accepted / ${cappedCount} capped</span>`
+                  : `<span class="badge badge-success">${ui.icon('check-circle', { size: 12 })}${accepted} accepted</span>`;
+              return `<article class="card stack-sm">
+                <div class="row-between" style="align-items:flex-start;">
+                  <div class="stack-sm grow" style="gap:2px;min-width:0;">
+                    <span class="font-semibold text-sm" style="word-break:break-word;">${ui.escapeHtml(item.fileName)}</span>
+                    <span class="text-xs text-muted tabular">${ui.escapeHtml(ui.formatShortDate(item.importedAt))}</span>
+                  </div>
+                  <span class="badge badge-neutral mono">${ui.icon('file-text', { size: 11 })}.${ui.escapeHtml(String(item.fileType || 'txt').toLowerCase())}</span>
+                </div>
+                <div class="row-between row-wrap">
+                  <span class="text-xs text-muted tabular">${total} total found${item.duplicateCount > 0 ? ` · ${item.duplicateCount} dup skipped` : ''}</span>
+                  ${statusBadge}
+                </div>
+                <a class="btn btn-header" href="${isHtml ? './fixes.html' : './workspace.html'}" style="width:fit-content;">${isHtml ? 'View Fixes' : `View Queue (${state.readyToCheckUrls.length})`} ${ui.icon('arrow-right', { size: 14 })}</a>
+              </article>`;
+            }).join('')
+          : `<div class="empty-state">
+              <span class="link-row-icon">${ui.icon('file-text', { size: 18 })}</span>
+              <div class="stack-sm" style="gap:2px;">
+                <h2 class="section-title">No imported files yet</h2>
+                <p class="text-xs text-muted">Import a real sitemap, URL list, or local HTML file. Clearing the queue never erases this history.</p>
+              </div>
+              <a class="btn btn-tonal btn-cta" href="./workspace.html">${ui.icon('zap', { size: 16 })}Run Your First Check</a>
+            </div>`;
+
+        const bodyHtml = `
+          <section class="card stack-sm">
+            <div class="row-wrap" style="gap:6px;">
+              <span class="badge badge-success">${ui.icon('check-circle', { size: 12 })}Up to ${quota.maxUrlsPerFile} URLs/file</span>
+              <span class="badge badge-neutral">${ui.icon('file-text', { size: 12 })}.xml, .csv, .txt, .json, .html</span>
+            </div>
+            <input type="file" id="imp-file-in" accept=".xml,.csv,.txt,.json,.html,.htm" class="sr-only" />
+            <button type="button" class="btn btn-primary btn-cta" id="imp-btn">${ui.icon('upload', { size: 16 })}Import File</button>
+          </section>
+
+          <section class="stack-sm" aria-label="Imported file history">
+            <div class="row-between">
+              <h2 class="section-title">Import History</h2>
+              <span class="badge badge-neutral">${ui.icon('layers', { size: 11 })}${history.length}</span>
+            </div>
+            ${listHtml}
+          </section>
+        `;
+
+        ui.mountAppShell({
+          activeTab: 'dashboard',
+          title: 'Imported Files',
+          backHref: './sites.html',
+          backLabel: 'Back to Dashboard',
+          bodyHtml
+        });
+
+        const fileIn = document.getElementById('imp-file-in');
+        document.getElementById('imp-btn').addEventListener('click', function () {
+          fileIn.value = '';
+          fileIn.click();
+        });
+        fileIn.addEventListener('change', function () {
+          if (fileIn.files && fileIn.files[0]) handleFile(fileIn.files[0]);
+        });
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

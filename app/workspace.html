@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#5B21B6" />
+  <title>Quick Check — AccessAtlas</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-app"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_APP_UI;
+      const store = window.ACCESSATLAS_APP_STATE;
+      const mode = store.getAuthMode();
+
+      if (mode === 'guest') {
+        window.location.replace('./index.html');
+        return;
+      }
+
+      const isSignedIn = mode === 'signed_in';
+
+      const bodyHtml = `
+        <section class="stack-sm" style="text-align:center;align-items:center;padding-top:var(--sp-3);">
+          <span class="badge badge-primary">${ui.icon('zap', { size: 12 })}Quick Check</span>
+          <h1 class="page-title">Audit a real URL or HTML file</h1>
+          <p class="text-sm text-muted">
+            Paste a link, choose WCAG 2.2 categories, or tap the paperclip to import a sitemap or local HTML file.
+          </p>
+        </section>
+        <div id="app-qa-mount"></div>
+      `;
+
+      ui.mountAppShell({
+        activeTab: 'check',
+        title: 'AccessAtlas',
+        hideBottomNav: !isSignedIn,
+        bodyHtml
+      });
+
+      ui.mountQuickAuditWidget('app-qa-mount');
+    })();
+  </script>
+</body>
+</html>

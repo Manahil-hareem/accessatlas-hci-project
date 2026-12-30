@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#5B21B6" />
+  <title>Executive Summary — AccessAtlas</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-app"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_APP_UI;
+      const store = window.ACCESSATLAS_APP_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      function csvCell(val) {
+        const str = String(val == null ? '' : val);
+        return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+      }
+
+      function downloadMobileCsv() {
+        const state = store.get();
+        const fixes = state.templateFixes || [];
+        if (!fixes.length) {
+          ui.showToast({ message: 'No real findings to export yet.', variant: 'warning' });
+          return;
+        }
+        const headers = ['Issue ID', 'Status', 'Severity', 'WCAG', 'Title', 'Affected Sources', 'Selector', 'Current Ratio', 'Fixed Ratio'];
+        const rows = fixes.map(function (fix) {
+          const status = state.resolvedFixIds.indexOf(fix.id) !== -1
+            ? 'Resolved'
+            : state.falsePositiveFixIds.indexOf(fix.id) !== -1
+              ? 'False Positive'
+              : 'Open';
+          return [fix.id, status, fix.severity, fix.wcag, fix.title, fix.pages, fix.selector, fix.currentRatio || '', fix.fixedRatio || '']
+            .map(csvCell)
+            .join(',');
+        });
+        const csv = [headers.map(csvCell).join(',')].concat(rows).join('\r\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'accessatlas-mobile-export.csv';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        ui.showToast({ message: 'Downloaded accessatlas-mobile-export.csv.', variant: 'success', duration: 3200 });
+      }
+
+      function render() {
+        const state = store.get();
+        const results = state.auditResults || [];
+        const fixes = state.templateFixes || [];
+        const score = store.computeScore();
+        const pour = store.computePourScores();
+
+        if (!results.length) {
+          ui.mountAppShell({
+            activeTab: 'profile',
+            title: 'Executive Summary',
+            backHref: './profile.html',
+            backLabel: 'Back to Profile',
+            bodyHtml: `
+              <section class="empty-state" style="margin-top:var(--sp-4);">
+                <span class="brand-mark" style="width:44px;height:44px;">${ui.icon('bar-chart', { size: 20 })}</span>
+                <div class="stack-sm" style="gap:4px;">
+                  <h2 class="section-title">No executive summary yet</h2>
+                  <p class="text-sm text-muted">Audit at least one real URL or HTML document to compute POUR scores and unlock CSV/PDF exports.</p>
+                </div>
+                <a class="btn btn-primary btn-cta" href="./workspace.html">${ui.icon('zap', { size: 16 })}Run Your First Check</a>
+              </section>
+            `
+          });
+          return;
+        }
+
+        const r = 38;
+        const c = 2 * Math.PI * r;
+        const offset = c * (1 - score / 100);
+        const ringColor = score >= 85 ? 'var(--success)' : score >= 70 ? 'var(--primary)' : 'var(--critical-solid)';
+        const rawTotal = results.reduce(function (s, item) { return s + (Number(item.totalViolations) || 0); }, 0);
+        const dedupPct = rawTotal > 0 ? Math.max(0, Math.round((1 - fixes.length / rawTotal) * 100)) : 0;
+
+        const pourRows = [
+          { label: 'Perceivable', iconName: 'eye', pct: pour.Perceivable },
+          { label: 'Operable', iconName: 'keyboard', pct: pour.Operable },
+          { label: 'Understandable', iconName: 'info', pct: pour.Understandable },
+          { label: 'Robust', iconName: 'shield-check', pct: pour.Robust }
+        ];
+
+        const pourHtml = pourRows.map(function (row) {
+          const val = Number.isFinite(row.pct) ? row.pct : 0;
+          const cls = val >= 85 ? 'badge-success' : val >= 70 ? 'badge-warning' : 'badge-critical';
+          const barCls = val >= 85 ? 'is-success' : val >= 70 ? 'is-warning' : 'is-critical';
+          const ic = val >= 85 ? 'check-circle' : val >= 70 ? 'alert-triangle' : 'alert-circle';
+          return `<div class="stack-sm" style="gap:6px;">
+            <div class="row-between">
+              <span class="row text-sm font-semibold">${ui.icon(row.iconName, { size: 15 })}${ui.escapeHtml(row.label)}</span>
+              <span class="badge ${cls}">${ui.icon(ic, { size: 11 })}${val}%</span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-label="${ui.escapeHtml(row.label)} score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${val}">
+              <div class="progress-fill ${barCls}" style="width:${val}%;"></div>
+            </div>
+          </div>`;
+        }).join('');
+
+        const printTableHtml = fixes.map(function (fix) {
+          const st = state.resolvedFixIds.indexOf(fix.id) !== -1
+            ? 'Resolved'
+            : state.falsePositiveFixIds.indexOf(fix.id) !== -1
+              ? 'False Positive'
+              : 'Open';
+          return `<div style="padding:8px 0;border-bottom:1px solid #CBD5E1;font-size:10pt;">
+            <strong>${ui.escapeHtml(fix.id)} · ${ui.escapeHtml(fix.severity)} · ${ui.escapeHtml(fix.wcag)} (${st})</strong><br/>
+            <span>${ui.escapeHtml(fix.title)} — ${fix.pages} source${fix.pages === 1 ? '' : 's'} · ${ui.escapeHtml(fix.selector)}</span>
+          </div>`;
+        }).join('');
+
+        const bodyHtml = `
+          <div class="print-only" style="margin-bottom:16px;">
+            <h1 class="page-title">AccessAtlas — Executive Accessibility Scorecard</h1>
+            <p class="text-xs text-muted">${ui.escapeHtml(state.auth.name)} (${ui.escapeHtml(state.auth.email)}) · Score: ${score}/100 · WCAG 2.2 ${ui.escapeHtml(state.prefs.wcagTarget)}</p>
+          </div>
+
+          <section class="card stack-sm" aria-label="Dynamic compliance score">
+            <div class="row" style="gap:var(--sp-4);">
+              <div class="score-ring-wrap" role="img" aria-label="Compliance score ${score} out of 100">
+                <svg class="score-ring-svg" viewBox="0 0 96 96" aria-hidden="true">
+                  <circle class="score-ring-track" cx="48" cy="48" r="${r}"></circle>
+                  <circle class="score-ring-arc" cx="48" cy="48" r="${r}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" style="stroke:${ringColor};"></circle>
+                </svg>
+                <div class="score-ring-label">
+                  <span class="score-ring-num">${score}</span>
+                  <span class="text-xs text-muted">/100</span>
+                </div>
+              </div>
+              <div class="stack-sm grow" style="gap:4px;">
+                <span class="badge badge-success" style="width:fit-content;">${ui.icon('sparkles', { size: 12 })}${dedupPct}% Deduped</span>
+                <h2 class="section-title">${results.length} Audited Document${results.length === 1 ? '' : 's'}</h2>
+                <p class="text-xs text-muted">${ui.formatNumber(rawTotal)} findings grouped into ${fixes.length} fix card${fixes.length === 1 ? '' : 's'}.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="card stack" aria-labelledby="pour-heading">
+            <h2 class="section-title" id="pour-heading">POUR Breakdown</h2>
+            ${pourHtml}
+          </section>
+
+          <section class="card stack-sm no-print" aria-labelledby="export-heading">
+            <span class="eyebrow">Export Sheet</span>
+            <h2 class="section-title" id="export-heading">Shareable Reports</h2>
+            <button type="button" class="btn btn-primary btn-cta" id="sum-csv-btn"${fixes.length ? '' : ' disabled'}>${ui.icon('download', { size: 16 })}Download Jira/GitHub CSV</button>
+            <button type="button" class="btn btn-cta" id="sum-pdf-btn">${ui.icon('file-text', { size: 16 })}Print Executive PDF</button>
+          </section>
+
+          <section class="print-only" style="margin-top:16px;">
+            <h2 class="section-title">Grouped Fix Inventory</h2>
+            ${printTableHtml}
+          </section>
+        `;
+
+        ui.mountAppShell({
+          activeTab: 'profile',
+          title: 'Executive Summary',
+          backHref: './profile.html',
+          backLabel: 'Back to Profile',
+          bodyHtml
+        });
+
+        document.getElementById('sum-csv-btn').addEventListener('click', downloadMobileCsv);
+        document.getElementById('sum-pdf-btn').addEventListener('click', function () { window.print(); });
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

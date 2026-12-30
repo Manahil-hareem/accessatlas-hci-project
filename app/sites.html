@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#5B21B6" />
+  <title>Dashboard — AccessAtlas</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-app"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_APP_UI;
+      const store = window.ACCESSATLAS_APP_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      const state = store.get();
+      const results = state.auditResults || [];
+      const fixes = state.templateFixes || [];
+      const score = store.computeScore();
+      const rawViolations = results.reduce(function (sum, r) { return sum + (Number(r.totalViolations) || 0); }, 0);
+      const openFixes = fixes.filter(function (f) {
+        return state.resolvedFixIds.indexOf(f.id) === -1 && state.falsePositiveFixIds.indexOf(f.id) === -1;
+      }).length;
+      const unreadAlerts = store.getUnreadAlertCount();
+
+      const heroCard = results.length
+        ? (() => {
+            const r = 38;
+            const c = 2 * Math.PI * r;
+            const offset = c * (1 - (score || 0) / 100);
+            const ringColor = score >= 85 ? 'var(--success)' : score >= 70 ? 'var(--primary)' : 'var(--critical-solid)';
+            return `<section class="card stack" aria-label="Compliance summary">
+              <div class="row" style="gap:var(--sp-4);">
+                <div class="score-ring-wrap" role="img" aria-label="Average compliance score ${score} out of 100">
+                  <svg class="score-ring-svg" viewBox="0 0 96 96" aria-hidden="true">
+                    <circle class="score-ring-track" cx="48" cy="48" r="${r}"></circle>
+                    <circle class="score-ring-arc" cx="48" cy="48" r="${r}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" style="stroke:${ringColor};"></circle>
+                  </svg>
+                  <div class="score-ring-label"><span class="score-ring-num">${score}</span></div>
+                </div>
+                <div class="stack-sm grow" style="gap:4px;min-width:0;">
+                  <span class="badge badge-primary" style="width:fit-content;">${ui.icon('shield-check', { size: 12 })}WCAG 2.2 ${ui.escapeHtml(state.prefs.wcagTarget)}</span>
+                  <h2 class="section-title">Audited Workspace</h2>
+                  <p class="text-xs text-muted">${results.length} real document${results.length === 1 ? '' : 's'} inspected via DOMParser.</p>
+                </div>
+              </div>
+              <div class="grid-4">
+                <div class="mini-stat"><span class="stat-label">Score</span><span class="stat-value is-primary">${score}</span></div>
+                <div class="mini-stat"><span class="stat-label">Open</span><span class="stat-value">${openFixes}</span></div>
+                <div class="mini-stat"><span class="stat-label">Issues</span><span class="stat-value is-critical">${ui.formatNumber(rawViolations)}</span></div>
+                <div class="mini-stat"><span class="stat-label">Pages</span><span class="stat-value">${results.length}</span></div>
+              </div>
+            </section>`;
+          })()
+        : `<section class="empty-state">
+            <span class="brand-mark" style="width:44px;height:44px;">${ui.icon('grid', { size: 20 })}</span>
+            <div class="stack-sm" style="gap:4px;">
+              <h2 class="section-title">No audits recorded yet</h2>
+              <p class="text-sm text-muted">Audit a real URL, paste HTML, or attach a sitemap to populate your live dashboard.</p>
+            </div>
+            <a class="btn btn-primary btn-cta" href="./workspace.html">${ui.icon('zap', { size: 16 })}Run Your First Check</a>
+          </section>`;
+
+      const auditedCards = results.map(function (res) {
+        const sCls = res.score >= 85 ? 'badge-success' : res.score >= 70 ? 'badge-warning' : 'badge-critical';
+        const sIcon = res.score >= 85 ? 'check-circle' : res.score >= 70 ? 'alert-triangle' : 'alert-circle';
+        return `<article class="card stack-sm">
+          <div class="row-between" style="align-items:flex-start;">
+            <div class="stack-sm grow" style="gap:2px;min-width:0;">
+              <h3 class="card-title" style="word-break:break-word;">${ui.escapeHtml(res.sourceLabel)}</h3>
+              <span class="text-xs text-muted tabular">${ui.escapeHtml(ui.formatShortDate(res.auditedAt))} · ${res.totalViolations} finding${res.totalViolations === 1 ? '' : 's'}</span>
+            </div>
+            <span class="badge ${sCls}">${ui.icon(sIcon, { size: 12 })}${res.score}/100</span>
+          </div>
+          <a class="btn btn-tonal btn-header" href="./fixes.html" style="width:fit-content;">View Fixes ${ui.icon('arrow-right', { size: 14 })}</a>
+        </article>`;
+      }).join('');
+
+      const bodyHtml = `
+        ${heroCard}
+
+        ${results.length ? `<section class="stack-sm" aria-labelledby="audited-title"><h2 class="section-title" id="audited-title">Audited Documents</h2>${auditedCards}</section>` : ''}
+
+        <section class="stack-sm" aria-label="Workspace tools">
+          <a class="link-row" href="./summary.html">
+            <span class="link-row-icon">${ui.icon('bar-chart', { size: 18 })}</span>
+            <span class="grow stack-sm" style="gap:1px;">
+              <span class="font-semibold text-sm">Executive Summary &amp; Export</span>
+              <span class="text-xs text-muted">POUR breakdown, CSV &amp; PDF</span>
+            </span>
+            ${ui.icon('chevron-right', { size: 16 })}
+          </a>
+
+          <a class="link-row" href="./imported-files.html">
+            <span class="link-row-icon">${ui.icon('file-text', { size: 18 })}</span>
+            <span class="grow stack-sm" style="gap:1px;">
+              <span class="font-semibold text-sm">Imported Files</span>
+              <span class="text-xs text-muted">Sitemaps, lists &amp; HTML uploads</span>
+            </span>
+            <span class="badge badge-neutral">${ui.icon('upload', { size: 11 })}${state.importedFilesHistory.length}</span>
+            ${ui.icon('chevron-right', { size: 16 })}
+          </a>
+
+          <a class="link-row" href="./alerts.html">
+            <span class="link-row-icon">${ui.icon('bell', { size: 18 })}</span>
+            <span class="grow stack-sm" style="gap:1px;">
+              <span class="font-semibold text-sm">Audit Alerts</span>
+              <span class="text-xs text-muted">Real findings from audited HTML</span>
+            </span>
+            <span class="badge ${unreadAlerts > 0 ? 'badge-critical' : 'badge-success'}">${ui.icon(unreadAlerts > 0 ? 'alert-circle' : 'check-circle', { size: 11 })}${unreadAlerts} unread</span>
+            ${ui.icon('chevron-right', { size: 16 })}
+          </a>
+        </section>
+      `;
+
+      ui.mountAppShell({
+        activeTab: 'dashboard',
+        title: 'Dashboard',
+        bodyHtml
+      });
+    })();
+  </script>
+</body>
+</html>

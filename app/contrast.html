@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#5B21B6" />
+  <title>Contrast Checker — AccessAtlas</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-app"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_APP_UI;
+      const store = window.ACCESSATLAS_APP_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      const params = new URLSearchParams(window.location.search);
+      function parseValidHex(raw) {
+        const clean = String(raw || '').trim();
+        const withHash = clean.startsWith('#') ? clean : `#${clean}`;
+        if (/^#[0-9a-fA-F]{6}$/.test(withHash)) return withHash.toUpperCase();
+        if (/^#[0-9a-fA-F]{3}$/.test(withHash)) {
+          const c = withHash.slice(1);
+          return `#${c[0]}${c[0]}${c[1]}${c[1]}${c[2]}${c[2]}`.toUpperCase();
+        }
+        return null;
+      }
+
+      let fgHex = parseValidHex(params.get('fg')) || '#4C3D6E';
+      let bgHex = parseValidHex(params.get('bg')) || '#FAF8FF';
+      let fgDraft = fgHex;
+      let bgDraft = bgHex;
+      let fgError = '';
+      let bgError = '';
+      let suggestedFg = null;
+
+      function passCard(label, threshold, passed) {
+        return `<div class="card card-surface" style="padding:var(--sp-3);">
+          <div class="row-between" style="gap:4px;">
+            <span class="text-xs font-semibold">${ui.escapeHtml(label)}</span>
+            <span class="badge ${passed ? 'badge-success' : 'badge-critical'}">${ui.icon(passed ? 'check-circle' : 'alert-circle', { size: 11 })}${passed ? 'Pass' : 'Fail'}</span>
+          </div>
+          <span class="text-xs text-muted tabular">Min ${threshold}</span>
+        </div>`;
+      }
+
+      function render() {
+        const state = store.get();
+        const ratio = store.computeContrastRatio(fgHex, bgHex) || 1;
+        const ratioStr = ratio.toFixed(2);
+        const aaNormal = ratio >= 4.5;
+        const aaLarge = ratio >= 3.0;
+        const aaaNormal = ratio >= 7.0;
+        const aaaLarge = ratio >= 4.5;
+        const suggestedRatio = suggestedFg ? store.computeContrastRatio(suggestedFg, bgHex) : null;
+
+        const suggestionBox = suggestedFg
+          ? `<div class="banner banner-success stack-sm">
+              <div class="row-between" style="width:100%;">
+                <span class="contrast-pair">
+                  <span class="contrast-swatch" style="color:${ui.escapeHtml(suggestedFg)};background:${ui.escapeHtml(bgHex)};">Aa</span>
+                  <span class="contrast-ratio">${suggestedRatio.toFixed(2)}:1</span>
+                </span>
+                <span class="mono text-xs font-bold">${ui.escapeHtml(suggestedFg)}</span>
+              </div>
+              <button type="button" class="btn btn-primary btn-cta" id="apply-suggested-btn">Apply Suggested Color</button>
+            </div>`
+          : '';
+
+        const bodyHtml = `
+          <section class="stack-sm" aria-label="Quick contrast presets">
+            <span class="eyebrow">Quick Presets</span>
+            <div class="chip-scroll">
+              <button type="button" class="chip" data-preset-fg="#4C3D6E" data-preset-bg="#FAF8FF">Opal Ink (#4C3D6E / #FAF8FF)</button>
+              <button type="button" class="chip" data-preset-fg="#4338CA" data-preset-bg="#FFFFFF">Indigo (#4338CA / #FFF)</button>
+              <button type="button" class="chip" data-preset-fg="#64748B" data-preset-bg="#FFFFFF">Slate (#64748B / #FFF)</button>
+              <button type="button" class="chip" data-preset-fg="#000000" data-preset-bg="#FFFFFF">Max (#000000 / #FFF)</button>
+            </div>
+          </section>
+
+          <section class="card stack" aria-label="Color inputs">
+            <div class="grid-2">
+              <div class="field">
+                <label class="field-label" for="fg-hex">Foreground</label>
+                <div class="color-input-row">
+                  <input type="color" id="fg-pick" class="color-picker" value="${ui.escapeHtml(fgHex)}" aria-label="Foreground color picker" />
+                  <input type="text" id="fg-hex" class="input mono${fgError ? ' is-invalid' : ''}" value="${ui.escapeHtml(fgDraft)}" maxlength="7" aria-invalid="${Boolean(fgError)}" />
+                </div>
+                ${fgError ? `<span class="field-error" role="alert">${ui.escapeHtml(fgError)}</span>` : ''}
+              </div>
+
+              <div class="field">
+                <label class="field-label" for="bg-hex">Background</label>
+                <div class="color-input-row">
+                  <input type="color" id="bg-pick" class="color-picker" value="${ui.escapeHtml(bgHex)}" aria-label="Background color picker" />
+                  <input type="text" id="bg-hex" class="input mono${bgError ? ' is-invalid' : ''}" value="${ui.escapeHtml(bgDraft)}" maxlength="7" aria-invalid="${Boolean(bgError)}" />
+                </div>
+                ${bgError ? `<span class="field-error" role="alert">${ui.escapeHtml(bgError)}</span>` : ''}
+              </div>
+            </div>
+
+            <button type="button" class="btn" id="swap-btn">${ui.icon('refresh', { size: 16 })}Swap Colors</button>
+          </section>
+
+          <section class="card stack-sm" aria-label="Live contrast ratio and preview">
+            <div class="row-between">
+              <span class="eyebrow">Measured Ratio</span>
+              <span class="badge ${aaNormal ? 'badge-success' : aaLarge ? 'badge-warning' : 'badge-critical'}">${ui.icon(aaNormal ? 'check-circle' : aaLarge ? 'alert-triangle' : 'alert-circle', { size: 12 })}${aaNormal ? 'AA Normal Pass' : aaLarge ? 'AA Large Only' : 'WCAG Fail'}</span>
+            </div>
+            <p class="stat-value tabular ${aaNormal ? 'is-success' : aaLarge ? 'is-warning' : 'is-critical'}" style="font-size:2rem;">${ratioStr}:1</p>
+
+            <div class="contrast-preview-box" style="color:${ui.escapeHtml(fgHex)};background:${ui.escapeHtml(bgHex)};">
+              <p style="font-size:1.25rem;font-weight:700;line-height:1.25;">Large Text (20px Bold)</p>
+              <p style="font-size:0.9375rem;line-height:1.45;">Normal body text preview across WCAG 2.2 AA and AAA checks.</p>
+            </div>
+          </section>
+
+          <section class="grid-2" aria-label="WCAG pass and fail breakdown">
+            ${passCard('AA Normal', '4.5:1', aaNormal)}
+            ${passCard('AA Large', '3.0:1', aaLarge)}
+            ${passCard('AAA Normal', '7.0:1', aaaNormal)}
+            ${passCard('AAA Large', '4.5:1', aaaLarge)}
+          </section>
+
+          <section class="stack-sm">
+            <button type="button" class="btn btn-primary btn-cta" id="suggest-btn">${ui.icon('sparkles', { size: 16 })}Suggest Accessible Fix (Target ${ui.escapeHtml(state.prefs.wcagTarget)})</button>
+            ${suggestionBox}
+          </section>
+        `;
+
+        ui.mountAppShell({ activeTab: 'contrast', title: 'Contrast Checker', bodyHtml });
+
+        const fgPick = document.getElementById('fg-pick');
+        const bgPick = document.getElementById('bg-pick');
+        const fgInput = document.getElementById('fg-hex');
+        const bgInput = document.getElementById('bg-hex');
+
+        fgPick.addEventListener('input', function () { fgHex = fgPick.value.toUpperCase(); fgDraft = fgHex; fgError = ''; suggestedFg = null; render(); });
+        bgPick.addEventListener('input', function () { bgHex = bgPick.value.toUpperCase(); bgDraft = bgHex; bgError = ''; suggestedFg = null; render(); });
+
+        fgInput.addEventListener('input', function () {
+          const pos = fgInput.selectionStart;
+          fgDraft = fgInput.value;
+          const valid = parseValidHex(fgDraft);
+          if (valid) { fgHex = valid; fgError = ''; suggestedFg = null; }
+          else fgError = 'Enter a valid 3 or 6-digit hex color.';
+          render();
+          const next = document.getElementById('fg-hex');
+          if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (_e) {} }
+        });
+
+        bgInput.addEventListener('input', function () {
+          const pos = bgInput.selectionStart;
+          bgDraft = bgInput.value;
+          const valid = parseValidHex(bgDraft);
+          if (valid) { bgHex = valid; bgError = ''; suggestedFg = null; }
+          else bgError = 'Enter a valid 3 or 6-digit hex color.';
+          render();
+          const next = document.getElementById('bg-hex');
+          if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (_e) {} }
+        });
+
+        document.getElementById('swap-btn').addEventListener('click', function () {
+          const tmp = fgHex; fgHex = bgHex; bgHex = tmp;
+          fgDraft = fgHex; bgDraft = bgHex; fgError = ''; bgError = ''; suggestedFg = null;
+          render();
+        });
+
+        document.querySelectorAll('[data-preset-fg]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            fgHex = btn.getAttribute('data-preset-fg');
+            bgHex = btn.getAttribute('data-preset-bg');
+            fgDraft = fgHex; bgDraft = bgHex; fgError = ''; bgError = ''; suggestedFg = null;
+            render();
+          });
+        });
+
+        document.getElementById('suggest-btn').addEventListener('click', function () {
+          const min = store.get().prefs.wcagTarget === 'AAA' ? 7.0 : 4.5;
+          suggestedFg = window.ACCESSATLAS_AUDITOR.suggestAccessibleColor(fgHex, bgHex, min);
+          render();
+          if (suggestedFg === fgHex) {
+            ui.showToast({ message: `Already passes WCAG ${store.get().prefs.wcagTarget} (${ratioStr}:1).`, variant: 'success', duration: 2800 });
+          }
+        });
+
+        const applyBtn = document.getElementById('apply-suggested-btn');
+        if (applyBtn) {
+          applyBtn.addEventListener('click', function () {
+            fgHex = suggestedFg; fgDraft = fgHex; fgError = ''; suggestedFg = null;
+            render();
+            ui.showToast({ message: `Applied foreground ${fgHex}.`, variant: 'success', duration: 2800 });
+          });
+        }
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

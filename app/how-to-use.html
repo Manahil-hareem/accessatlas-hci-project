@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#5B21B6" />
+  <title>How to Use — AccessAtlas</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-app"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_APP_UI;
+      if (!ui.guardSignedInPage()) return;
+
+      const guides = [
+        {
+          iconName: 'zap',
+          title: 'Real URL & HTML Auditing',
+          body: 'Open Check to audit a live URL directly in your browser using DOMParser. When a website blocks cross-origin reads (CORS), AccessAtlas never invents fake issues—use Paste HTML or upload a local .html file for a real inspection.'
+        },
+        {
+          iconName: 'upload',
+          title: '15-URL Batch Imports',
+          body: 'Tap the paperclip icon or visit Imported Files to load .xml sitemaps, .csv lists, .txt files, or .json arrays (up to 15 URLs per file). Duplicates are skipped automatically and clearing the queue keeps your import history intact.'
+        },
+        {
+          iconName: 'layers',
+          title: 'Deduplication Fix Cards',
+          body: 'Repeated issues across audited documents collapse into grouped cards inside Fixes. Open any card to compare Broken DOM vs Accessible Fix snippets, copy CSS selectors offline, and mark items Resolved or False Positive.'
+        },
+        {
+          iconName: 'contrast',
+          title: 'Pocket Color Contrast Checker',
+          body: 'Always ready in Contrast—even before your first audit. Enter any 3- or 6-digit hex pair to measure exact 2-decimal W3C relative luminance contrast, inspect AA/AAA badges, and apply suggested accessible colors.'
+        },
+        {
+          iconName: 'download',
+          title: 'CSV & Executive PDF Exports',
+          body: 'From Profile -> Executive Summary, download real grouped findings as an RFC-4180 CSV for Jira or GitHub Issues, or print a clean Executive PDF formatted with dedicated print rules.'
+        },
+        {
+          iconName: 'shield-check',
+          title: 'Accessibility & Display Controls',
+          body: 'Toggle Dark Mode, High-Contrast Mode (solid borders + 3px focus outlines), Large Text (115%), WCAG AA/AAA target, and Client Read-Only role inside Profile.'
+        }
+      ];
+
+      const bodyHtml = `
+        <section class="card card-surface stack-sm">
+          <div class="row-wrap" style="gap:6px;">
+            <span class="badge badge-primary">${ui.icon('book-open', { size: 12 })}Workspace Guide</span>
+            <span class="badge badge-neutral">${ui.icon('shield-check', { size: 12 })}100% Client-Side</span>
+          </div>
+          <h2 class="page-title">Make the most of AccessAtlas</h2>
+          <p class="text-sm text-muted">Everything runs offline inside your browser—no build tools, no remote servers, and no fabricated sample metrics.</p>
+        </section>
+
+        <section class="stack" aria-label="Feature guides">
+          ${guides.map(function (g) {
+            return `<article class="card is-shimmer stack-sm">
+              <div class="row" style="gap:var(--sp-3);">
+                <span class="link-row-icon">${ui.icon(g.iconName, { size: 18 })}</span>
+                <h3 class="card-title">${ui.escapeHtml(g.title)}</h3>
+              </div>
+              <p class="text-sm text-muted">${ui.escapeHtml(g.body)}</p>
+            </article>`;
+          }).join('')}
+        </section>
+
+        <a class="btn btn-primary btn-cta" href="./workspace.html">${ui.icon('zap', { size: 16 })}Open Quick Check</a>
+      `;
+
+      ui.mountAppShell({
+        activeTab: 'profile',
+        title: 'How to Use',
+        backHref: './profile.html',
+        backLabel: 'Back to Profile',
+        bodyHtml
+      });
+    })();
+  </script>
+</body>
+</html>

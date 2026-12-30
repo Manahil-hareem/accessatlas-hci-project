@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#5B21B6" />
+  <title>Audit Alerts — AccessAtlas</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./shared/styles.css" />
+  <script src="./shared/data.js"></script>
+  <script src="./shared/state.js"></script>
+  <script src="./shared/auditor.js"></script>
+</head>
+<body>
+  <div id="aa-app"></div>
+  <script src="./shared/components.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const ui = window.ACCESSATLAS_APP_UI;
+      const store = window.ACCESSATLAS_APP_STATE;
+      if (!ui.guardSignedInPage()) return;
+
+      let filterMode = 'All';
+
+      function render() {
+        const state = store.get();
+        const alerts = store.getRealAlerts();
+        const readIds = state.readAlertIds || [];
+        const unreadCount = alerts.filter(function (a) { return readIds.indexOf(a.id) === -1; }).length;
+
+        const filterChips = ['All', 'Unread'].map(function (f) {
+          const active = f === filterMode;
+          const label = f === 'Unread' ? `Unread (${unreadCount})` : `All (${alerts.length})`;
+          return `<button type="button" class="chip${active ? ' is-active' : ''}" data-alert-filter="${f}" aria-pressed="${active}">${label}</button>`;
+        }).join('');
+
+        const filteredAlerts = alerts.filter(function (a) {
+          return filterMode === 'Unread' ? readIds.indexOf(a.id) === -1 : true;
+        });
+
+        let listContent = '';
+        if (!alerts.length) {
+          listContent = `<div class="empty-state">
+            <span class="brand-mark" style="width:44px;height:44px;">${ui.icon('bell', { size: 20 })}</span>
+            <div class="stack-sm" style="gap:4px;">
+              <h2 class="section-title">No alerts yet</h2>
+              <p class="text-sm text-muted">Audit a real URL or HTML file to surface compliance alerts automatically.</p>
+            </div>
+            <a class="btn btn-primary btn-cta" href="./workspace.html">${ui.icon('zap', { size: 16 })}Run Your First Check</a>
+          </div>`;
+        } else if (!filteredAlerts.length) {
+          listContent = `<div class="empty-state">
+            <p class="font-semibold">All compliance alerts are read.</p>
+            <button type="button" class="btn" id="show-all-alerts-btn">Show All Alerts</button>
+          </div>`;
+        } else {
+          listContent = filteredAlerts.map(function (alert) {
+            const isRead = readIds.indexOf(alert.id) !== -1;
+            return `<article class="card${isRead ? ' card-surface' : ''} stack-sm">
+              <div class="row-between row-wrap">
+                <div class="row-wrap" style="gap:6px;">
+                  ${ui.renderSeverityBadge(alert.severity)}
+                  <span class="badge ${isRead ? 'badge-neutral' : 'badge-primary'}">${ui.icon(isRead ? 'check' : 'bell', { size: 11 })}${isRead ? 'Read' : 'Unread'}</span>
+                </div>
+                <span class="text-xs text-muted tabular">${ui.escapeHtml(ui.formatShortDate(alert.createdAt))}</span>
+              </div>
+              <div class="stack-sm" style="gap:4px;">
+                <span class="mono text-xs text-muted" style="word-break:break-all;">${ui.escapeHtml(alert.site)} · ${ui.escapeHtml(alert.fixId)}</span>
+                <h3 class="card-title">${ui.escapeHtml(alert.title)}</h3>
+                <p class="text-sm text-muted">${ui.escapeHtml(alert.summary)}</p>
+              </div>
+              <div class="grid-2" style="padding-top:var(--sp-2);border-top:1px solid var(--border);">
+                <button type="button" class="btn" data-toggle-read="${ui.escapeHtml(alert.id)}">${ui.icon(isRead ? 'bell' : 'check', { size: 15 })}${isRead ? 'Mark Unread' : 'Mark Read'}</button>
+                <a class="btn btn-primary" href="./fix-detail.html?id=${encodeURIComponent(alert.fixId)}">Jump to Fix ${ui.icon('arrow-right', { size: 15 })}</a>
+              </div>
+            </article>`;
+          }).join('');
+        }
+
+        const bodyHtml = `
+          ${alerts.length ? `<section class="row-between row-wrap">
+            <div class="chip-scroll grow" role="group" aria-label="Filter alerts">${filterChips}</div>
+            <button type="button" class="btn btn-header" id="mark-all-read-btn"${unreadCount === 0 ? ' disabled' : ''}>${ui.icon('check-circle', { size: 15 })}Mark All Read</button>
+          </section>` : ''}
+          <section class="stack" aria-label="Alerts feed">${listContent}</section>
+        `;
+
+        ui.mountAppShell({
+          activeTab: 'dashboard',
+          title: 'Audit Alerts',
+          backHref: './sites.html',
+          backLabel: 'Back to Dashboard',
+          bodyHtml
+        });
+
+        document.querySelectorAll('[data-alert-filter]').forEach(function (btn) {
+          btn.addEventListener('click', function () { filterMode = btn.getAttribute('data-alert-filter'); render(); });
+        });
+        const markAll = document.getElementById('mark-all-read-btn');
+        if (markAll) {
+          markAll.addEventListener('click', function () {
+            store.markAllAlertsRead();
+            render();
+            ui.showToast({ message: 'All alerts marked read.', variant: 'success', duration: 2800 });
+          });
+        }
+        document.querySelectorAll('[data-toggle-read]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            store.toggleAlertRead(btn.getAttribute('data-toggle-read'));
+            render();
+          });
+        });
+        const showAll = document.getElementById('show-all-alerts-btn');
+        if (showAll) showAll.addEventListener('click', function () { filterMode = 'All'; render(); });
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>
